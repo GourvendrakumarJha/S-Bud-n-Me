@@ -3,6 +3,12 @@ import { MODEL_CATALOG } from "../src/ai-models.js";
 
 const models = MODEL_CATALOG.map((m) => ({ ...m, available: true }));
 
+// Provider workflow tests must not depend on the changing public discovery
+// catalog. Discovery itself is exercised with explicit fixtures in free-models.
+test.beforeEach(async ({ page }) => {
+  await page.route('**/api/free-models', route => route.fulfill({ json: { models: [], stale: false } }));
+});
+
 test("selecting a tutor persists the character, theme, teaching voice and local method", async ({
   page,
 }) => {
@@ -406,7 +412,7 @@ test('NVIDIA is a first-class provider, verifies its key and selects the hosted 
     await r.fulfill({ json: { aiAvailable: true, models: MODEL_CATALOG.map(m => ({ ...m, available: m.provider === 'nvidia', sessionKey: m.provider === 'nvidia' })) } });
   });
   await page.goto('/#ai');
-  await page.locator('.model-option').filter({ hasText: 'NVIDIA' }).click();
+  await page.locator('.model-option').filter({ hasText: /NVIDIA · Hosted on NVIDIA API Catalog/ }).click();
   await expect(page.getByLabel('AI provider', { exact: true })).toHaveValue('nvidia');
   await expect(page.getByLabel('API base URL', { exact: true })).toHaveCount(0);
   const key = page.locator('#ai-key');
