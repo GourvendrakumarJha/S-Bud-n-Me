@@ -1,0 +1,260 @@
+import React, { useState } from "react";
+import {
+  ArrowUpRight,
+  Check,
+  ShieldCheck,
+  Sparkles,
+  KeyRound,
+  LoaderCircle,
+  Eye,
+  EyeOff,
+  Unplug,
+  LockKeyhole,
+} from "lucide-react";
+import { MODEL_CATALOG } from "./ai-models.js";
+
+export default function ModelPanel({
+  status,
+  selectedModel,
+  onModel,
+  onStatus,
+  onClose,
+  notify,
+}) {
+  const embedded = window.self !== window.top;
+  const safeToConnect = !embedded && window.isSecureContext;
+  const [provider, setProvider] = useState("openai");
+  const [key, setKey] = useState("");
+  const [show, setShow] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const changeProvider = (nextProvider) => {
+    if (nextProvider !== provider) {
+      setKey("");
+      setShow(false);
+    }
+    setProvider(nextProvider);
+    setError("");
+  };
+  const models = status.models?.length
+    ? status.models
+    : MODEL_CATALOG.map((m) => ({
+        ...m,
+        available: status.aiAvailable && m.provider === "openai",
+      }));
+  const connect = async () => {
+    if (!safeToConnect) return;
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch("/api/connections", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-sbud-client": "web" },
+        body: JSON.stringify({ provider, apiKey: key }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Connection failed.");
+      onStatus(data);
+      onModel(MODEL_CATALOG.find((m) => m.provider === provider).id);
+      setKey("");
+      notify("AI connected for this browser session. Your tutor is ready.");
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const disconnect = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const r = await fetch("/api/connections", {
+        method: "DELETE",
+        headers: { "x-sbud-client": "web" },
+      });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error);
+      onStatus(data);
+      onModel("local");
+      notify(
+        "Session keys removed. Server-configured models, if any, remain available.",
+      );
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="model-panel">
+      <div className="model-panel-intro">
+        <span className="studio-kicker">
+          <Sparkles size={13} /> A GREAT MIND BEHIND EVERY PERSONALITY
+        </span>
+        <h2>
+          Pick the brain.
+          <br />
+          <span>Keep the personality.</span>
+        </h2>
+        <p>
+          Your tutor’s character stays the same. Choose the model that powers
+          its thinking.
+        </p>
+      </div>
+      <div className="model-list">
+        <button
+          className={`model-option ${selectedModel === "local" ? "selected" : ""}`}
+          onClick={() => onModel("local")}
+        >
+          <span className="model-mark local-mark">✳</span>
+          <span>
+            <strong>
+              Local study mode<small>NO KEY NEEDED</small>
+            </strong>
+            <span>
+              Starter lessons & uploaded source excerpts. Not a generative AI.
+            </span>
+          </span>
+          {selectedModel === "local" ? (
+            <Check size={16} />
+          ) : (
+            <span className="model-radio" />
+          )}
+        </button>
+        {models.map((m) => (
+          <button
+            key={m.id}
+            className={`model-option ${selectedModel === m.id ? "selected" : ""}`}
+            onClick={() => {
+              if (m.available) onModel(m.id);
+              else changeProvider(m.provider);
+            }}
+          >
+            <span className="model-mark" style={{ color: m.color }}>
+              {m.mark}
+            </span>
+            <span>
+              <strong>
+                {m.name}
+                <small className={m.available ? "configured" : ""}>
+                  {m.available ? "READY" : "CONNECT KEY"}
+                </small>
+              </strong>
+              <span>
+                {m.company} · {m.note}
+              </span>
+            </span>
+            {selectedModel === m.id ? (
+              <Check size={16} />
+            ) : m.available ? (
+              <span className="model-radio" />
+            ) : (
+              <LockKeyhole size={14} />
+            )}
+          </button>
+        ))}
+      </div>
+      <div className="connect-ai-box">
+        <div>
+          <KeyRound size={16} />
+          <h3>Bring your AI key. Meet your tutor.</h3>
+        </div>
+        <p>
+          Connect a provider for this browser session. A small test request
+          verifies your key. Provider usage charges may apply.
+        </p>
+        {!safeToConnect && (
+          <div className="ai-tab-notice">
+            <ShieldCheck size={15} />
+            <p>
+              {embedded
+                ? "Session keys need a full browser tab so privacy-protected cookies work reliably."
+                : "For your security, connecting a key requires HTTPS or localhost."}
+              {embedded && (
+                <a href="/#ai" target="_blank" rel="noopener noreferrer">
+                  Open AI settings in a full tab <ArrowUpRight size={12} />
+                </a>
+              )}
+            </p>
+          </div>
+        )}
+        <label htmlFor="ai-provider">AI provider</label>
+        <select
+          id="ai-provider"
+          value={provider}
+          disabled={busy || !safeToConnect}
+          onChange={(e) => changeProvider(e.target.value)}
+        >
+          <option value="openai">OpenAI</option>
+          <option value="anthropic">Anthropic</option>
+          <option value="google">Google Gemini</option>
+        </select>
+        <label htmlFor="ai-key">API key · never saved to your device</label>
+        <div className="secret-input">
+          <input
+            id="ai-key"
+            type={show ? "text" : "password"}
+            value={key}
+            onChange={(e) => setKey(e.target.value)}
+            placeholder="Paste your provider API key"
+            autoComplete="off"
+            spellCheck={false}
+            maxLength={500}
+            disabled={busy || !safeToConnect}
+          />
+          <button
+            onClick={() => setShow(!show)}
+            aria-label={show ? "Hide API key" : "Show API key"}
+          >
+            {show ? <EyeOff size={16} /> : <Eye size={16} />}
+          </button>
+        </div>
+        {error && (
+          <p className="form-error" role="alert">
+            {error}
+          </p>
+        )}
+        <button
+          className="button button-purple full-width"
+          disabled={busy || !safeToConnect || key.trim().length < 16}
+          onClick={connect}
+        >
+          {busy ? (
+            <LoaderCircle size={16} className="spin" />
+          ) : (
+            <Sparkles size={16} />
+          )}{" "}
+          {busy ? "Checking connection…" : "Connect securely"}
+          <ArrowUpRight size={15} />
+        </button>
+        <p className="model-privacy">
+          <ShieldCheck size={14} />
+          Keys are held in server memory for up to 4 hours and cleared on
+          restart. Chat context is shared with your chosen AI provider only when
+          you ask a question.
+        </p>
+        {models.some((m) => m.sessionKey) && (
+          <button
+            className="disconnect-ai"
+            disabled={busy || !safeToConnect}
+            onClick={disconnect}
+          >
+            <Unplug size={14} />
+            Disconnect session keys
+          </button>
+        )}
+      </div>
+      <div className="model-server-note">
+        <strong>Prefer server-managed keys?</strong>
+        <p>
+          Set OPENAI_API_KEY, ANTHROPIC_API_KEY, or GEMINI_API_KEY in the
+          server’s environment and restart. Keys are never bundled with the app.
+          Your host must allow connections to the selected provider.
+        </p>
+      </div>
+      <button className="button button-dark full-width" onClick={onClose}>
+        Back to my study space <Check size={15} />
+      </button>
+    </div>
+  );
+}

@@ -1,2 +1,156 @@
-# S-Bud-n-Me
-S-Bud the study buddy
+# S-Bud · Your Study Crew
+
+Four personalities. Your syllabus. A study companion that makes it click.
+
+A responsive, installable study app with original character artwork, real-time **Three.js 3D tutors**, browser speech, syllabus uploads, and native server-side integrations for **OpenAI, Anthropic Claude, and Google Gemini**.
+
+## Run it
+
+Requires **Node.js 22+**.
+
+```sh
+npm install
+npm run dev
+```
+
+Open `http://localhost:3000`. The server binds to `0.0.0.0`; browser API requests are same-origin. For the installable, offline-enabled production app:
+
+```sh
+npm run build
+npm start
+```
+
+Deploy this Node/Express server behind **HTTPS**. Express serves the built frontend, manifest, service worker, and API. `PORT` defaults to `3000`. A static-only upload does not include the AI backend.
+
+## Meet the crew
+
+| Tutor     | Personality                       | Teaching approach                                                            |
+| --------- | --------------------------------- | ---------------------------------------------------------------------------- |
+| **S-Bud** | Cheerful, gentle sidekick         | Small steps → concrete example → encouragement → recall                      |
+| **Blaze** | Fiery tough-love coach            | Focus challenge → no-fluff explanation → practice drill → recap              |
+| **Nova**  | Theatrically self-obsessed genius | Big-picture reveal → elegant connection → worked example → learner spotlight |
+| **Pixel** | Funny, playful explainer          | Useful analogy → explicitly accurate explanation → recall game               |
+
+Selection is saved in this browser and controls the theme, portrait, 3D character, chat greeting, local explanation structure, spoken pacing/pitch, and AI system prompt. Character auditions can be played/stopped before choosing. Switching tutors or models starts a fresh chat, but keeps learning progress.
+
+The fiery tutor targets **confusion, not the learner**. Nova brags about their own teaching, never the learner’s inferiority. Personality never overrides accuracy, uncertainty, or respect.
+
+### Real 3D, lightweight portraits
+
+The hero and personality lab render procedural Three.js characters with lighting, shadows, floating geometry, pointer tracking, a click/keyboard spin, and speech-driven mouth animation. The renderer is lazy-loaded, capped at 30 FPS and 1.5× pixel density, pauses offscreen/in background tabs, respects reduced-motion preferences, and disposes GPU resources on unmount. Original sculpted SVG portraits provide a fallback where WebGL is unavailable. Gallery cards use these portraits rather than opening four WebGL contexts.
+
+## Connect AI
+
+No provider credentials are bundled. The app clearly distinguishes **local study mode** from a selected AI model.
+
+### Option A — session key in the app
+
+1. Open S-Bud in a **full browser tab**, over HTTPS or localhost.
+2. Choose **Connect AI** → your provider.
+3. Enter your provider key into the app’s password field, not a chat message.
+4. Choose **Connect securely**. A small real provider request checks connectivity and model access. Provider usage charges may apply.
+5. Select a ready model and start a lesson.
+
+Keys are sent to the same-origin backend, held in **server memory for up to four hours**, and associated with a random **HttpOnly, SameSite=Strict cookie** (Secure under HTTPS). They are **not** stored in localStorage, service-worker caches, chat history, files, logs, or the model prompt. The password field clears after successful verification. Disconnecting clears session keys; a server restart also clears them. Full-tab connection avoids third-party cookie restrictions in embedded previews.
+
+### Option B — server-managed keys
+
+```sh
+cp .env.example .env
+# Set any of OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY locally.
+npm run dev
+```
+
+Server-configured providers appear as ready models. Session keys take precedence for that browser. A configured server key is not itself proof that a provider account has credits or access; provider errors are shown honestly.
+
+### Integrated models
+
+- **OpenAI:** GPT-4.1 mini and GPT-4o, via Chat Completions.
+- **Anthropic:** Claude Sonnet 4.5, via the native Messages API.
+- **Google:** Gemini 2.5 Flash, via `generateContent`.
+
+The allowlisted catalog lives in `src/ai-models.js`. Model availability depends on the provider/account and may change over time. Choosing a different model really changes the upstream model identifier. Provider adapters normalize response text, use timeouts, and report authorization, credit/rate-limit, empty-response, and network failures without exposing upstream bodies or credentials.
+
+**Network requirement:** the host must allow outbound requests to `api.openai.com`, `api.anthropic.com`, and/or `generativelanguage.googleapis.com`. This Arena sandbox restricts outbound access to those hosts, and no real provider key was supplied, so paid/live-provider responses have not been verified here. Native request/response formats and selection are covered with mocked adapter and browser tests. No model is falsely shown as connected when setup fails. Deploy to a host with provider network access for live tutoring.
+
+## Install on a phone or desktop
+
+Use **Install app** in the header or **Take the crew with you** in the sidebar.
+
+- **Chrome / Edge desktop:** use the browser’s address-bar install icon or menu → Install S-Bud.
+- **Android Chrome:** browser menu → Install app / Add to Home screen.
+- **iPhone / iPad Safari:** Share → Add to Home Screen; keep Open as Web App enabled if offered.
+- In an embedded preview, open the app in its **own browser tab** first. Browser install prompts are not reliable in iframes.
+
+This is an **installable Progressive Web App**, not an APK, EXE, or App Store package. No native-store publication is claimed. It needs HTTPS (localhost is allowed for development), a supported browser, and the production build. The manifest includes standalone display mode, 192/512px icons, a maskable icon, and an Apple touch icon.
+
+### Offline behavior
+
+The production build generates a content-versioned service worker that precaches the app shell, fonts, dynamic document parsers, PDF worker, 3D module, artwork, and manifest. **API requests, keys, and chat are never cached.** Old app caches are removed when the new worker activates after old windows close.
+
+Once the initial cache finishes, saved syllabi, starter lessons, source-based local chat, flashcards, progress, and focus tools work offline, including an offline reload. AI and some browser speech services require internet. Installation does not sync data across devices or transfer it between browser profiles; clearing site data removes local work. Refreshing ends an active focus timer.
+
+## Study tools
+
+- **Talking lessons and messages:** browser TTS, selectable base voice, persona-dependent delivery, individual playback, optional auto-spoken replies, and microphone transcription where supported. Speech services depend on browser/OS, permission, and connectivity.
+- **Syllabus import:** PDF, DOCX, TXT, Markdown, or pasted text, parsed in the browser. Original documents are not uploaded to the server.
+- **Roadmap:** heading extraction, topic search, subject filters, source viewer, and clear chapter-only handling.
+- **Starter library:** six curated science/maths lessons with explanations, analogies, equations, quick checks, and flashcards.
+- **Flashcards:** topic selection, flip-to-reveal, familiar/revisit choices, repeat decks, and saved self-reported familiarity.
+- **Focus:** 15/25/45-minute timers, pause/reset, a floating timer, and actual recorded study time. Delayed background-tab ticks are compensated.
+- **Progress:** explored topics, focus minutes/sessions, cards reviewed, seven-day chart, and recent wins. Metrics start at zero.
+- **Preferences:** learner name, voice, tutor/model choice, and confirmation-protected reset of syllabus/progress.
+- **Local persistence:** no account or database is required. Name, voice, tutor/model choice, syllabus, and progress use this browser’s localStorage. Chat is per active session and not persisted.
+- **Responsive UI:** mobile drawer, keyboard-operable controls, focus-trapped dialogs, live chat announcements, self-hosted fonts, and reduced-motion handling.
+
+### Source honesty and limits
+
+Local mode is **not generative AI**: it uses curated lessons or rearranges retrieved source excerpts with the chosen teaching structure. It does not invent textbook content from topic names. A heading-only upload yields a roadmap and study prompts, not fabricated explanations, flashcard answers, or verified quizzes. Connected AI can supply extra general-knowledge explanations, labeled separately from uploaded material.
+
+Limits: **8 MB** per upload, **100 PDF pages**, **180,000 extracted characters**, **24 detected topics**, **50,000 characters of API context**, and **24 conversation messages per request**. Scanned/image-only PDFs require external OCR. Long document context is ranked for relevance rather than sent in full.
+
+### Public deployment precautions
+
+The backend validates model IDs and payloads, limits context size, requires a custom client header for session-key mutations, applies same-site cookies and per-IP request limits, caps session count/lifetime, and times out upstream calls. **Before a public multi-user deployment, add authentication, durable/distributed rate limits, provider spend budgets, HTTPS enforcement at the proxy, and an appropriate privacy policy.** In-memory keys/rate limits are for a single-node personal workspace, not a horizontally scaled multi-tenant service. Browser speech can involve the browser vendor’s remote services. AI questions share conversation and selected study excerpts with the chosen provider.
+
+## Tests
+
+```sh
+npm test
+npx playwright install chromium
+npm run test:e2e
+npm run build
+```
+
+For production offline tests, build first and then run:
+
+```sh
+npm run build
+PWA_TEST=1 npm run test:e2e
+```
+
+Playwright starts the production server automatically, or reuses an existing local server outside CI. `.github/workflows/ci.yml` runs locked dependency installation, unit/API-session tests, a production build, and browser/offline tests on every push and pull request. CI exercises the lightweight illustrated fallback; real WebGL rendering can be checked separately. Node.js 22 is pinned in `.nvmrc`.
+
+The suite covers parser/source fidelity, all four teaching methods, respect/source prompts, all three native provider formats with mocked responses, failure handling, selection persistence, model/tutor propagation, no local key persistence, install-prompt handling, device-specific installation instructions, offline caching/reload, upload formats, local chat, quiz feedback, timers, cards, preferences, and mobile layout.
+
+An existing Chromium binary can be selected with `CHROMIUM_PATH=/path/to/chromium`. `E2E_NO_WEBGL=1` exercises the illustrated fallback on headless machines; WebGL rendering can be smoke-tested without that flag. PDF and DOCX fixtures contain synthetic ecology notes only.
+
+## Structure
+
+```text
+src/App.jsx             Dashboard, study room, upload, progress, settings
+src/tutors.js           Cast, pedagogy, local persona replies, narration
+src/TutorScene.jsx      Lazy-loaded procedural Three.js character
+src/TutorAvatar.jsx     Original sculpted SVG portraits
+src/TutorExperience.jsx Personality lab, cast cards, dimensional hero
+src/ModelPanel.jsx      Provider/model selection and session connection
+src/InstallApp.jsx      Real install prompt and platform instructions
+src/ai-models.js        Shared model allowlist
+src/study.js            Lessons, syllabus parser, source retrieval
+src/upgrade.css         Personality studio visual design
+ai.mjs                  Native server-side AI provider adapters
+server.mjs              Express API, session keys, static/dev frontend
+pwa-build.mjs           Versioned offline service worker build plugin
+public/                 Manifest, app icons, favicon
+tests/                  Unit and browser tests with small fixtures
+```
