@@ -1,3 +1,4 @@
+import { CUSTOM_CREDENTIAL_LIMIT } from "./credentials.mjs";
 import { validateCustomProvider } from "./custom-provider.mjs";
 import { randomBytes, createCipheriv, createDecipheriv } from 'node:crypto';
 
@@ -27,7 +28,7 @@ export function createSessionStore({ env = process.env, now = Date.now } = {}) {
         decipher.setAAD(Buffer.from('sbud-session-v1'));
         decipher.setAuthTag(tag);
         const session = JSON.parse(Buffer.concat([decipher.update(data), decipher.final()]).toString('utf8'));
-        if (session.version !== 1 || !Number.isFinite(session.expires) || session.expires <= now() || session.expires > now() + SESSION_AGE || !session.keys || Array.isArray(session.keys) || Object.keys(session.keys).some(p => !PROVIDERS.includes(p) || typeof session.keys[p] !== 'string' || session.keys[p].length > 500)) throw new Error('Expired or invalid session');
+        if (session.version !== 1 || !Number.isFinite(session.expires) || session.expires <= now() || session.expires > now() + SESSION_AGE || !session.keys || Array.isArray(session.keys) || Object.keys(session.keys).some(p => !PROVIDERS.includes(p) || typeof session.keys[p] !== 'string' || session.keys[p].length > (p === 'custom' ? CUSTOM_CREDENTIAL_LIMIT : 500))) throw new Error('Expired or invalid session');
         if (session.custom) session.custom = validateCustomProvider(session.custom);
         if (session.keys.custom && !session.custom) throw new Error("Missing custom provider");
         return { id, session };
@@ -52,7 +53,7 @@ export function createSessionStore({ env = process.env, now = Date.now } = {}) {
       cipher.setAAD(Buffer.from('sbud-session-v1'));
       const data = Buffer.concat([cipher.update(JSON.stringify(session), 'utf8'), cipher.final()]);
       id = [iv, cipher.getAuthTag(), data].map(p => p.toString('base64url')).join('.');
-      if (id.length > 3800) throw new Error('These provider keys are too large for a secure session. Use server-managed keys instead.');
+      if (id.length > 3800) throw new Error('These credentials exceed the secure session cookie capacity. Disconnect existing session keys, then connect this provider alone, or use a shorter credential.');
     } else {
       const previous = read(req);
       if (!previous.session && memory.size >= 1000) throw new Error('Connection capacity reached. Try again later.');

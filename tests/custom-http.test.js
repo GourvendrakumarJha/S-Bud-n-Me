@@ -55,6 +55,12 @@ test('custom HTTP connect, native reconnect, chat, invalid URL and disconnect', 
   assert.ok(!cookie.includes('fake-custom-http-key'));
   const native = await connect({ provider: 'openai', apiKey: 'fake-native-http-key' });
   assert.equal(native.status, 200);
+  const tokenConnection = await connect({ provider: 'custom', authType: 'bearer-token', accessToken: 'Bearer fake-custom-http-key', baseUrl: 'https://api.provider.com/v1', model: 'org/model-1' });
+  assert.equal(tokenConnection.status, 200);
+  assert.ok(!JSON.stringify(await tokenConnection.json()).includes('fake-custom-http-key'));
+  assert.ok(!cookie.includes('fake-custom-http-key'));
+  const invalidToken = await connect({ provider: 'custom', authType: 'bearer-token', accessToken: 'bad\r\ntoken', baseUrl: 'https://api.provider.com/v1', model: 'org/model-1' });
+  assert.equal(invalidToken.status, 400);
   const status = await (await fetch(`${root}/api/status`, { headers: { Cookie: cookie } })).json();
   assert.equal(status.models.find(m => m.id === 'custom').available, true);
   const chat = await fetch(`${root}/api/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: JSON.stringify({ modelId: 'custom', context: 'Plants need sunlight.', messages: [{ role: 'user', content: 'Explain.' }], custom: { baseUrl: 'https://attacker.com', model: 'ignored' } }) });

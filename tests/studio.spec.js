@@ -363,3 +363,37 @@ test("custom provider connects, selects the exact model, chats and disconnects",
   await page.getByRole('button', { name: 'Disconnect session keys' }).click();
   await expect(page.locator('.model-option.selected')).toContainText('Local study mode');
 });
+
+test('custom access token option clears credentials, connects and never persists the token', async ({ page }) => {
+  let submitted;
+  await page.route('**/api/status', r => r.fulfill({ json: { aiAvailable: false, models: MODEL_CATALOG.map(m => ({ ...m, available: false })) } }));
+  await page.route('**/api/connections', async r => {
+    submitted = r.request().postDataJSON();
+    await r.fulfill({ json: { aiAvailable: true, models: MODEL_CATALOG.map(m => ({ ...m, available: m.id === 'custom', sessionKey: m.id === 'custom' })) } });
+  });
+  await page.goto('/#ai');
+  await page.getByLabel('AI provider', { exact: true }).selectOption('custom');
+  await page.getByLabel('API base URL', { exact: true }).fill('https://api.provider.com/v1');
+  await page.getByLabel('Model ID', { exact: true }).fill('org/my-model');
+  await page.locator('#ai-key').fill('fake-api-key-to-clear');
+  await page.getByRole('button', { name: 'Show API key', exact: true }).click();
+  await page.getByLabel('Authentication type', { exact: true }).selectOption('bearer-token');
+  const token = page.getByLabel('Access token · never stored in plaintext on your device', { exact: true });
+  await expect(token).toHaveValue('');
+  await expect(token).toHaveAttribute('type', 'password');
+  await expect(page.getByText('Tokens are not refreshed automatically', { exact: false })).toBeVisible();
+  await token.fill('Bearer fake.access.token');
+  await page.getByRole('button', { name: 'Show access token', exact: true }).click();
+  await expect(token).toHaveAttribute('type', 'text');
+  await page.getByRole('button', { name: 'Hide access token', exact: true }).click();
+  await page.getByRole('button', { name: 'Connect securely' }).click();
+  await expect(page.locator('.model-option.selected')).toContainText('Custom model');
+  expect(submitted).toEqual({ provider: 'custom', authType: 'bearer-token', accessToken: 'Bearer fake.access.token', baseUrl: 'https://api.provider.com/v1', model: 'org/my-model' });
+  await expect(token).toHaveValue('');
+  expect(await page.evaluate(() => JSON.stringify({ local: { ...localStorage }, session: { ...sessionStorage } }))).not.toContain('fake.access.token');
+  await token.fill('another.fake.token');
+  await page.getByRole('button', { name: 'Show access token', exact: true }).click();
+  await page.getByLabel('Authentication type', { exact: true }).selectOption('api-key');
+  await expect(page.locator('#ai-key')).toHaveValue('');
+  await expect(page.locator('#ai-key')).toHaveAttribute('type', 'password');
+});

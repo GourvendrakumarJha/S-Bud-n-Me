@@ -1,3 +1,4 @@
+import { connectionCredential } from "./credentials.mjs";
 import { validateCustomProvider } from "./custom-provider.mjs";
 import express from "express";
 import { createSessionStore } from "./session-store.mjs";
@@ -56,17 +57,10 @@ app.post("/api/connections", async (req, res) => {
     return res
       .status(400)
       .json({ error: "Please connect from the app’s AI settings." });
-  const { provider, apiKey, baseUrl, model: customModel } = req.body || {};
-  if (
-    !(provider === "custom" || Object.hasOwn(PROVIDER_ENV, provider)) ||
-    typeof apiKey !== "string" ||
-    apiKey.trim().length < (provider === "custom" ? 1 : 16) ||
-    apiKey.length > 500 ||
-    /[\r\n]/.test(apiKey)
-  )
-    return res
-      .status(400)
-      .json({ error: "Choose a provider and enter a valid API key." });
+  const { provider, baseUrl, model: customModel } = req.body || {};
+  let credential;
+  try { credential = connectionCredential(req.body || {}); }
+  catch (error) { return res.status(400).json({ error: error.message }); }
   if (!sessions.available) return res.status(503).json({ error: "Configure SESSION_ENCRYPTION_KEY on this server to enable secure session keys, or use server-managed provider keys." });
   let custom;
   if (provider === "custom") {
@@ -82,11 +76,11 @@ app.post("/api/connections", async (req, res) => {
       maxTokens: 16,
       context: "No study material. This is a connection test.",
       messages: [{ role: "user", content: "Reply with just: Connected." }],
-      apiKey: apiKey.trim(),
+      apiKey: credential,
       custom,
     });
     const previous = sessions.read(req).session;
-    const { session } = sessions.save(req, res, { ...previous?.keys, [provider]: apiKey.trim() }, custom || previous?.custom);
+    const { session } = sessions.save(req, res, { ...previous?.keys, [provider]: credential }, custom || previous?.custom);
     res.json(status(req, session));
   } catch (error) {
     res.status(502).json({ error: error.message });

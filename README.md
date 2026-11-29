@@ -59,7 +59,10 @@ In **AI settings**, choose **Custom · OpenAI-compatible**, then enter:
 
 1. **API base URL:** the provider’s HTTPS API root (often ending in `/v1`). Do not include `/chat/completions`—the app appends it.
 2. **Model ID:** the exact identifier from that provider’s documentation, including any organization prefix or suffix.
-3. **API key:** paste this last, then select **Connect securely**. Changing the endpoint clears and re-masks the key to avoid sending it to the wrong service.
+3. **Authentication type:** choose **API key** or **Access / Bearer token**.
+4. **API key or access token:** paste this last, then select **Connect securely**. Changing the endpoint or authentication type clears and re-masks the credential to avoid sending it to the wrong service.
+
+For access tokens, paste the raw token or `Bearer <token>`; the server normalizes it to exactly one `Authorization: Bearer` header. Use a provider-issued API access token, not a browser session cookie. Custom credentials support up to 2,000 characters (including long JWT-style tokens); the encrypted session cookie also has an overall capacity limit. If combining credentials exceeds that capacity, disconnect existing sessions and reconnect this provider alone. Tokens are never placed in localStorage, prompts, or status responses. The app does not request refresh tokens or perform OAuth sign-in/automatic refresh: if the provider expires or revokes your access token before the app’s four-hour session expires, reconnect with a valid token.
 
 This supports non-streaming **OpenAI-compatible Chat Completions** with `Authorization: Bearer` authentication, a system message, `temperature`, and `max_tokens`. It does not support arbitrary API protocols, custom headers, OAuth flows, or a Responses-only endpoint. One custom endpoint/model can be connected per browser session; reconnect to replace it. Native providers can remain connected alongside it. The chosen custom model name appears in the model selector and study session.
 

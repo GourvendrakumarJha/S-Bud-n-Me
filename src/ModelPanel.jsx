@@ -25,6 +25,9 @@ export default function ModelPanel({
   const safeToConnect = !embedded && window.isSecureContext;
   const [provider, setProvider] = useState("openai");
   const [key, setKey] = useState("");
+  const [authType, setAuthType] = useState("api-key");
+  const usingToken = provider === "custom" && authType === "bearer-token";
+  const credentialName = usingToken ? "access token" : "API key";
   const [baseUrl, setBaseUrl] = useState("");
   const [customModel, setCustomModel] = useState("");
   const [show, setShow] = useState(false);
@@ -52,7 +55,7 @@ export default function ModelPanel({
       const response = await fetch("/api/connections", {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-sbud-client": "web" },
-        body: JSON.stringify({ provider, apiKey: key, ...(provider === "custom" ? { baseUrl, model: customModel } : {}) }),
+        body: JSON.stringify({ provider, ...(usingToken ? { authType: "bearer-token", accessToken: key } : { apiKey: key }), ...(provider === "custom" ? { baseUrl, model: customModel } : {}) }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Connection failed.");
@@ -204,29 +207,38 @@ export default function ModelPanel({
               onChange={(e) => setCustomModel(e.target.value)}
               placeholder="Exact model ID from your provider" maxLength={160}
               autoComplete="off" spellCheck={false} disabled={busy || !safeToConnect} />
-            <p>Supports OpenAI-compatible Chat Completions with Bearer API keys.
+            <p>Supports OpenAI-compatible Chat Completions with API keys or access tokens sent as Bearer authentication.
               Enter the base URL (often ending in /v1), not /chat/completions.
               Only public HTTPS endpoints on port 443 are allowed—not localhost.
               Your key and selected study excerpts go to this provider. Only use an endpoint you trust.
-              Changing the URL clears the key; paste the key last.</p>
+              Changing the URL clears the credential; paste it last.</p>
+            <label htmlFor="ai-auth-type">Authentication type</label>
+            <select id="ai-auth-type" value={authType} disabled={busy || !safeToConnect}
+              onChange={(e) => { setAuthType(e.target.value); setKey(""); setShow(false); setError(""); }}>
+              <option value="api-key">API key</option>
+              <option value="bearer-token">Access / Bearer token</option>
+            </select>
+            {usingToken && <p>Paste a raw access token or Bearer followed by the token.
+              Use a token issued for this provider’s API—not a browser session cookie.
+              Tokens are not refreshed automatically; reconnect when yours expires.</p>}
           </>
         )}
-        <label htmlFor="ai-key">API key · never stored in plaintext on your device</label>
+        <label htmlFor="ai-key">{usingToken ? "Access token" : "API key"} · never stored in plaintext on your device</label>
         <div className="secret-input">
           <input
             id="ai-key"
             type={show ? "text" : "password"}
             value={key}
             onChange={(e) => setKey(e.target.value)}
-            placeholder="Paste your provider API key"
+            placeholder={usingToken ? "Paste access token or Bearer token" : "Paste your provider API key"}
             autoComplete="off"
             spellCheck={false}
-            maxLength={500}
+            maxLength={provider === "custom" ? 2016 : 500}
             disabled={busy || !safeToConnect}
           />
           <button
             onClick={() => setShow(!show)}
-            aria-label={show ? "Hide API key" : "Show API key"}
+            aria-label={`${show ? "Hide" : "Show"} ${credentialName}`}
           >
             {show ? <EyeOff size={16} /> : <Eye size={16} />}
           </button>
@@ -251,7 +263,7 @@ export default function ModelPanel({
         </button>
         <p className="model-privacy">
           <ShieldCheck size={14} />
-          Keys expire after 4 hours and are protected in server memory or an
+          Credentials expire from the app after 4 hours (or become unusable sooner if the provider expires them) and are protected in server memory or an
           encrypted HttpOnly session cookie, depending on the host. Disconnect
           removes this browser’s cookie. Chat context is shared with your chosen
           AI provider only when you ask a question.
