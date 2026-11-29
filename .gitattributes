@@ -1,0 +1,4 @@
+# Document fixtures and app icons are binary assets, not line-oriented text.
+*.pdf binary
+*.docx binary
+*.png binary
