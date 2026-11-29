@@ -452,7 +452,30 @@ export function localReply(question, topic, syllabus) {
 }
 
 // Keep the selected chapter first; rank remaining excerpts for longer documents.
-export function buildStudyContext(question, topic, syllabus) {
+export function buildStudyContext(
+  question,
+  topic,
+  syllabus,
+  { sourceOnly = false } = {},
+) {
+  if (sourceOnly) {
+    if (!syllabus?.text?.trim()) return "";
+    if (syllabus.text.length <= 40000) return syllabus.text;
+    const terms = `${question} ${topic.title}`
+      .toLowerCase()
+      .split(/\W+/)
+      .filter((w) => w.length > 3);
+    return (syllabus.text.match(/[\s\S]{1,1500}/g) || [])
+      .map((text, index) => ({
+        text,
+        index,
+        score: terms.filter((term) => text.toLowerCase().includes(term)).length,
+      }))
+      .sort((a, b) => b.score - a.score || a.index - b.index)
+      .slice(0, 22)
+      .map((p) => p.text)
+      .join("\n\n");
+  }
   if (!syllabus) return JSON.stringify(topic);
   const material = `Document: ${syllabus.name}\nSelected topic: ${topic.title}\n${topic.points.map((p) => p.text).join("\n")}\n`;
   if (syllabus.text.length < 40000)

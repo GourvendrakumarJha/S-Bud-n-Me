@@ -34,10 +34,12 @@ function status(req, suppliedSession) {
   const session = suppliedSession || sessions.read(req).session;
   const models = MODEL_CATALOG.map((model) => ({
     ...model,
-    ...(model.provider === "custom" && session?.custom ? { model: session.custom.model, name: session.custom.model } : {}),
+    ...(model.provider === "custom" && session?.custom
+      ? { model: session.custom.model, name: session.custom.model }
+      : {}),
     available: Boolean(
       session?.keys[model.provider] ||
-      process.env[PROVIDER_ENV[model.provider]],
+        process.env[PROVIDER_ENV[model.provider]],
     ),
     sessionKey: Boolean(session?.keys[model.provider]),
   }));
@@ -57,15 +59,38 @@ app.post("/api/connections", async (req, res) => {
     return res
       .status(400)
       .json({ error: "Please connect from the app’s AI settings." });
-  const { provider, baseUrl, model: customModel, format, authType } = req.body || {};
+  const {
+    provider,
+    baseUrl,
+    model: customModel,
+    format,
+    authType,
+  } = req.body || {};
   let credential;
-  try { credential = connectionCredential(req.body || {}); }
-  catch (error) { return res.status(400).json({ error: error.message }); }
-  if (!sessions.available) return res.status(503).json({ error: "Configure SESSION_ENCRYPTION_KEY on this server to enable secure session keys, or use server-managed provider keys." });
+  try {
+    credential = connectionCredential(req.body || {});
+  } catch (error) {
+    return res.status(400).json({ error: error.message });
+  }
+  if (!sessions.available)
+    return res
+      .status(503)
+      .json({
+        error:
+          "Configure SESSION_ENCRYPTION_KEY on this server to enable secure session keys, or use server-managed provider keys.",
+      });
   let custom;
   if (provider === "custom") {
-    try { custom = validateCustomProvider({ baseUrl, model: customModel, format, authType }); }
-    catch (error) { return res.status(400).json({ error: error.message }); }
+    try {
+      custom = validateCustomProvider({
+        baseUrl,
+        model: customModel,
+        format,
+        authType,
+      });
+    } catch (error) {
+      return res.status(400).json({ error: error.message });
+    }
   }
   try {
     const model = MODEL_CATALOG.find((m) => m.provider === provider);
@@ -80,7 +105,12 @@ app.post("/api/connections", async (req, res) => {
       custom,
     });
     const previous = sessions.read(req).session;
-    const { session } = sessions.save(req, res, { ...previous?.keys, [provider]: credential }, custom || previous?.custom);
+    const { session } = sessions.save(
+      req,
+      res,
+      { ...previous?.keys, [provider]: credential },
+      custom || previous?.custom,
+    );
     res.json(status(req, session));
   } catch (error) {
     res.status(502).json({ error: error.message });
@@ -100,8 +130,11 @@ app.post("/api/chat", async (req, res) => {
     topic,
     tutorId = "bud",
     modelId = "openai-mini",
+    sourceOnly = false,
   } = req.body || {};
   if (
+    typeof sourceOnly !== "boolean" ||
+    (sourceOnly && (typeof context !== "string" || !context.trim())) ||
     !MODEL_CATALOG.some((m) => m.id === modelId) ||
     !Array.isArray(messages) ||
     !messages.length ||
@@ -135,11 +168,19 @@ app.post("/api/chat", async (req, res) => {
       context,
       topic,
       apiKey,
+      sourceOnly,
       custom: session?.custom,
     });
     res
       .set("Cache-Control", "no-store")
-      .json({ reply, model: session?.custom && model.provider === "custom" ? session.custom.model : model.name, tutorId });
+      .json({
+        reply,
+        model:
+          session?.custom && model.provider === "custom"
+            ? session.custom.model
+            : model.name,
+        tutorId,
+      });
   } catch (error) {
     res.status(502).json({ error: error.message });
   }

@@ -2952,7 +2952,7 @@ body {
     font-size: 7px;
   }
   .connect-ai-box > select,
-.connect-ai-box > input {
+  .connect-ai-box > input {
     font-size: 9px;
   }
   .secret-input > input {
@@ -3102,5 +3102,64 @@ body {
   .ai-tab-notice p,
   .ai-tab-notice a {
     font-size: 7px;
+  }
+}
+
+.teaching-source-panel {
+  display: flex;
+  gap: 20px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 20px;
+  margin: 0 0 24px;
+  border: 1px solid #dfd3ef;
+  border-radius: 16px;
+  background: #faf7ff;
+  color: #4e3f63;
+}
+.teaching-source-panel > div {
+  min-width: 0;
+}
+.teaching-source-panel strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+.teaching-source-panel p {
+  margin: 8px 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.teaching-source-panel small {
+  display: block;
+  max-width: 650px;
+  font-size: 11px;
+  line-height: 1.6;
+}
+.teaching-source-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex-shrink: 0;
+}
+.teaching-source-actions label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.teaching-source-actions input {
+  accent-color: #7248c8;
+}
+@media (max-width: 700px) {
+  .teaching-source-panel {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 16px;
+  }
+  .teaching-source-actions {
+    flex-shrink: 1;
   }
 }

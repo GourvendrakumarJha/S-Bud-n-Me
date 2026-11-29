@@ -39,6 +39,16 @@ The fiery tutor targets **confusion, not the learner**. Nova brags about their o
 
 The hero and personality lab render procedural Three.js characters with lighting, shadows, floating geometry, pointer tracking, a click/keyboard spin, and speech-driven mouth animation. The renderer is lazy-loaded, capped at 30 FPS and 1.5× pixel density, pauses offscreen/in background tabs, respects reduced-motion preferences, and disposes GPU resources on unmount. Original sculpted SVG portraits provide a fallback where WebGL is unavailable. Gallery cards use these portraits rather than opening four WebGL contexts.
 
+## Optional teaching-content file
+
+Use **Upload teaching content** on the dashboard, syllabus, study room, or flashcards page to supply a separate **PDF, DOCX, TXT, or Markdown** file (or paste text). Successful upload turns on **Teach only from this file** automatically. Your original syllabus is kept separately; switch file-only mode off to restore it, replace the teaching file, or remove it at any time.
+
+- File-only lessons and flashcard answers contain extracted source passages, not starter lessons or invented definitions, examples, analogies, or quizzes. Heading-only outlines display a request for fuller notes instead of generated teaching facts.
+- Local chat retrieves literal source excerpts. Connected AI selects excerpts under a strict, source-only system instruction; the backend verifies that every selected passage occurs verbatim in the provided context and discards all model-written prose. Invalid/unsupported output produces a missing-answer notice. **Strict mode is intentionally extractive, not free-form paraphrasing.**
+- The verifier checks source membership, not whether a passage actually answers the question or whether the original file is correct. The whole file is used up to 40,000 characters; larger documents use ranked excerpts, so a missing-answer notice can also mean the relevant passage was not retrieved. Detailed notes give better results than topic lists. No real-provider key is bundled; automated provider tests use mocks.
+- Source/mode changes reset the chat and stop speech. File content and the mode are saved in this browser and usable offline. When you ask a connected AI, the selected source text and conversation are shared with that provider; file uploads themselves are parsed in the browser. Removing teaching content does not remove your syllabus. Workspace reset removes both.
+- Limits: 8 MB per file, up to 100 PDF pages and 180,000 extracted characters, subject to browser-storage capacity. Scanned PDFs need text recognition first; OCR is not included.
+
 ## Connect AI
 
 No provider credentials are bundled. The app clearly distinguishes **local study mode** from a selected AI model.

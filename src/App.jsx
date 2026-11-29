@@ -1,3 +1,4 @@
+import { parseTeachingContent, fileOnlyReply } from "./file-only.js";
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import {
   ArrowUpRight,
@@ -251,9 +252,17 @@ function useSpeech() {
 
 export default function App() {
   const [page, setPage] = useState("dashboard");
-  const [syllabus, setSyllabus] = useState(() =>
+  const [syllabusDocument, setSyllabus] = useState(() =>
     readStorage("sbud-syllabus", null),
   );
+  const [teachingFile, setTeachingFile] = useState(() =>
+    readStorage("sbud-teaching-file", null),
+  );
+  const [fileOnly, setFileOnly] = useState(
+    () => readStorage("sbud-file-only", false) === true,
+  );
+  const sourceOnly = Boolean(fileOnly && teachingFile?.text);
+  const syllabus = sourceOnly ? teachingFile : syllabusDocument;
   const [progress, setProgress] = useState(() => ({
     ...DEFAULT_PROGRESS,
     ...readStorage("sbud-progress", {}),
@@ -293,7 +302,9 @@ export default function App() {
     ? desiredModel
     : "local";
   const selectedModel =
-    effectiveModel === "local" ? null : availableModels.find((m) => m.id === effectiveModel);
+    effectiveModel === "local"
+      ? null
+      : availableModels.find((m) => m.id === effectiveModel);
   const aiAvailable = Boolean(selectedModel);
   const [focusSeconds, setFocusSeconds] = useState(25 * 60);
   const [focusRunning, setFocusRunning] = useState(false);
@@ -443,7 +454,38 @@ export default function App() {
     setModal(null);
     navigate("syllabus");
     notify(
-      `Your learning adventure is ready — ${data.topics.length} topics found!`,
+      sourceOnly
+        ? "Syllabus saved separately. File-only teaching is still on. Turn it off to use this syllabus."
+        : `Your learning adventure is ready — ${data.topics.length} topics found!`,
+    );
+  };
+  const changeFileOnly = (enabled) => {
+    speech.stop();
+    localStorage.setItem("sbud-file-only", JSON.stringify(enabled));
+    setFileOnly(enabled);
+    setActiveTopicId(null);
+    setFilter("All subjects");
+    setQuery("");
+  };
+  const onContentUpload = (data) => {
+    try {
+      localStorage.setItem("sbud-teaching-file", JSON.stringify(data));
+      localStorage.setItem("sbud-file-only", "true");
+    } catch {
+      throw new Error(
+        "This content is too large for browser storage. Try a shorter file.",
+      );
+    }
+    speech.stop();
+    setTeachingFile(data);
+    setFileOnly(true);
+    setActiveTopicId(data.topics[0].id);
+    setFilter("All subjects");
+    setQuery("");
+    setModal(null);
+    navigate("syllabus");
+    notify(
+      "Teaching file ready. File-only mode is on; your syllabus is kept separately.",
     );
   };
   const filteredTopics = topics.filter(
@@ -626,6 +668,63 @@ export default function App() {
         <main
           className={`main-content ${page === "study" ? "study-main" : ""}`}
         >
+          {["dashboard", "syllabus", "study", "flashcards"].includes(page) && (
+            <section
+              className="teaching-source-panel"
+              aria-label="Teaching content source"
+            >
+              <div>
+                <strong>
+                  <ShieldCheck size={17} /> Optional teaching content
+                </strong>
+                <p>
+                  {teachingFile
+                    ? teachingFile.name
+                    : "Upload notes or a textbook chapter separately from your syllabus."}
+                </p>
+                <small>
+                  {sourceOnly
+                    ? "FILE-ONLY ON · Lessons, cards, speech, and chat use this file. Answers are verified source excerpts; missing answers are not invented. Long files use selected excerpts."
+                    : "File-only mode is off. Your normal syllabus or starter lessons are in use."}
+                </small>
+              </div>
+              <div className="teaching-source-actions">
+                <button
+                  className="button button-purple"
+                  onClick={() => setModal("content-upload")}
+                >
+                  <Upload size={15} />
+                  {teachingFile
+                    ? "Replace teaching content"
+                    : "Upload teaching content"}
+                </button>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={sourceOnly}
+                    disabled={!teachingFile}
+                    onChange={(e) => changeFileOnly(e.target.checked)}
+                  />{" "}
+                  Teach only from this file
+                </label>
+                {teachingFile && (
+                  <button
+                    className="text-button"
+                    onClick={() => {
+                      changeFileOnly(false);
+                      localStorage.removeItem("sbud-teaching-file");
+                      setTeachingFile(null);
+                      notify(
+                        "Teaching content removed. Your original syllabus is unchanged.",
+                      );
+                    }}
+                  >
+                    Remove teaching content
+                  </button>
+                )}
+              </div>
+            </section>
+          )}
           {page === "dashboard" && (
             <>
               <section className="page-heading">
@@ -946,7 +1045,9 @@ export default function App() {
                     Your document is saved in this browser.{" "}
                     {aiAvailable
                       ? "Relevant text is shared with the AI provider when you send a question."
-                      : "Local mode uses your uploaded excerpts; connect AI for open-ended explanations."}
+                      : sourceOnly
+                        ? "File-only mode uses source excerpts, with no outside facts."
+                        : "Local mode uses your uploaded excerpts; connect AI for open-ended explanations."}
                   </span>
                   <button
                     className="text-button"
@@ -1046,7 +1147,7 @@ export default function App() {
           )}
           {page === "study" && (
             <StudyRoom
-              key={`${activeTopic.id}-${tutor.id}-${effectiveModel}`}
+              key={`${activeTopic.id}-${tutor.id}-${effectiveModel}-${sourceOnly}-${syllabus?.uploadedAt || "starter"}`}
               tutor={tutor}
               modelId={effectiveModel}
               modelName={selectedModel?.name}
@@ -1055,6 +1156,7 @@ export default function App() {
               topics={topics}
               onTopic={startTopic}
               syllabus={syllabus}
+              sourceOnly={sourceOnly}
               speech={speech}
               aiAvailable={aiAvailable}
               completed={progress.completed.includes(activeTopic.id)}
@@ -1070,6 +1172,7 @@ export default function App() {
           )}
           {page === "flashcards" && (
             <Flashcards
+              key={`${sourceOnly}-${syllabus?.uploadedAt || "starter"}`}
               topics={topics}
               progress={progress}
               onReview={(id) =>
@@ -1143,6 +1246,13 @@ export default function App() {
       )}
       {modal === "upload" && (
         <UploadDialog onClose={() => setModal(null)} onUpload={onUpload} />
+      )}
+      {modal === "content-upload" && (
+        <UploadDialog
+          teachingContent
+          onClose={() => setModal(null)}
+          onUpload={onContentUpload}
+        />
       )}
       {modal === "source" && (
         <Dialog
@@ -1251,6 +1361,10 @@ export default function App() {
           onReset={() => {
             localStorage.removeItem("sbud-syllabus");
             localStorage.removeItem("sbud-progress");
+            localStorage.removeItem("sbud-teaching-file");
+            localStorage.removeItem("sbud-file-only");
+            setTeachingFile(null);
+            setFileOnly(false);
             setSyllabus(null);
             setProgress(DEFAULT_PROGRESS);
             setActiveTopicId(null);
@@ -1349,7 +1463,7 @@ function TopicCard({ topic, index, complete, onStart }) {
   );
 }
 
-function UploadDialog({ onClose, onUpload }) {
+function UploadDialog({ onClose, onUpload, teachingContent = false }) {
   const [tab, setTab] = useState("file");
   const [text, setText] = useState("");
   const [file, setFile] = useState(null);
@@ -1416,11 +1530,15 @@ function UploadDialog({ onClose, onUpload }) {
       }
       if (content.length > 180000)
         throw new Error(
-          "Try a shorter syllabus (under 180,000 text characters), so S-Bud can keep things focused.",
+          "Try a shorter document (under 180,000 text characters), so S-Bud can keep things focused.",
         );
-      const result = parseSyllabus(
+      const result = (teachingContent ? parseTeachingContent : parseSyllabus)(
         content,
-        tab === "file" ? file.name : "My pasted syllabus",
+        tab === "file"
+          ? file.name
+          : teachingContent
+            ? "My pasted teaching content"
+            : "My pasted syllabus",
       );
       onUpload(result);
     } catch (e) {
@@ -1436,8 +1554,16 @@ function UploadDialog({ onClose, onUpload }) {
   };
   return (
     <Dialog
-      title="Your syllabus. Our starting point."
-      subtitle="Bring your curriculum. We’ll turn it into little adventures."
+      title={
+        teachingContent
+          ? "Upload teaching content"
+          : "Your syllabus. Our starting point."
+      }
+      subtitle={
+        teachingContent
+          ? "Optional: keep your syllabus, and teach only from this content file."
+          : "Bring your curriculum. We’ll turn it into little adventures."
+      }
       onClose={busy ? () => {} : onClose}
       className="upload-modal"
     >
@@ -1499,7 +1625,10 @@ function UploadDialog({ onClose, onUpload }) {
                 `${(file.size / 1024).toFixed(1)} KB · Click to choose another file`
               ) : (
                 <>
-                  Drag your syllabus in, or <u>browse files</u>
+                  {teachingContent
+                    ? "Drag your teaching content in, or "
+                    : "Drag your syllabus in, or "}
+                  <u>browse files</u>
                 </>
               )}
             </span>
@@ -1516,7 +1645,9 @@ function UploadDialog({ onClose, onUpload }) {
           onChange={(e) => setText(e.target.value)}
           maxLength={180000}
           disabled={busy}
-          aria-label="Syllabus text"
+          aria-label={
+            teachingContent ? "Teaching content text" : "Syllabus text"
+          }
         />
       )}
       <div className="upload-tip">
@@ -1545,7 +1676,9 @@ function UploadDialog({ onClose, onUpload }) {
         ) : (
           <>
             <Sparkles size={17} />
-            Make it my learning space
+            {teachingContent
+              ? "Use as teaching content"
+              : "Make it my learning space"}
             <ArrowRight size={17} />
           </>
         )}
@@ -1567,6 +1700,7 @@ function StudyRoom({
   topics,
   onTopic,
   syllabus,
+  sourceOnly = false,
   speech,
   aiAvailable,
   completed,
@@ -1611,9 +1745,9 @@ function StudyRoom({
     setBusy(true);
     try {
       let reply;
+      const controller = new AbortController();
+      pendingRef.current = controller;
       if (aiAvailable) {
-        const controller = new AbortController();
-        pendingRef.current = controller;
         const response = await fetch("/api/chat", {
           method: "POST",
           signal: controller.signal,
@@ -1623,7 +1757,10 @@ function StudyRoom({
             tutorId: tutor.id,
             modelId,
             topic: topic.title,
-            context: buildStudyContext(content, topic, syllabus),
+            context: buildStudyContext(content, topic, syllabus, {
+              sourceOnly,
+            }),
+            sourceOnly,
           }),
         });
         const data = await response.json();
@@ -1632,14 +1769,18 @@ function StudyRoom({
         reply = data.reply;
       } else {
         await new Promise((r) => setTimeout(r, 650));
-        reply = localTutorReply(
-          content,
-          topic,
-          syllabus,
-          tutor,
-          localReply(content, topic, syllabus),
-        );
+        if (controller.signal.aborted) return;
+        reply = sourceOnly
+          ? fileOnlyReply(content, topic, syllabus)
+          : localTutorReply(
+              content,
+              topic,
+              syllabus,
+              tutor,
+              localReply(content, topic, syllabus),
+            );
       }
+      if (controller.signal.aborted) return;
       setMessages((prev) => [...prev, { role: "assistant", content: reply }]);
       if (autoSpeak) speech.speak(reply, tutor);
     } catch (e) {
@@ -1754,7 +1895,9 @@ function StudyRoom({
               <span className="lesson-overline">
                 <Sparkles size={14} />
                 {topic.uploaded
-                  ? "FROM YOUR LEARNING ROADMAP"
+                  ? sourceOnly
+                    ? "TEACHING FILE ONLY"
+                    : "FROM YOUR LEARNING ROADMAP"
                   : "LET’S MAKE IT CLICK"}
               </span>
               <p>{topic.intro}</p>
@@ -2067,9 +2210,11 @@ function StudyRoom({
               </div>
             </form>
             <p className="chat-disclaimer">
-              {aiAvailable
-                ? "Even buddies make mistakes. Check important facts."
-                : "Built-in lessons & source excerpts. AI is optional."}
+              {sourceOnly
+                ? "File-only: exact source excerpts or an honest missing-answer notice. No outside facts."
+                : aiAvailable
+                  ? "Even buddies make mistakes. Check important facts."
+                  : "Built-in lessons & source excerpts. AI is optional."}
             </p>
           </div>
         </aside>
