@@ -51,7 +51,7 @@ import Buddy, { SproutArt } from "./Buddy.jsx";
 import TutorsPage, { TutorCards, TutorShowcase } from "./TutorExperience.jsx";
 import TutorAvatar from "./TutorAvatar.jsx";
 import { getTutor, localTutorReply, tutorNarration } from "./tutors.js";
-import { MODEL_CATALOG } from "./ai-models.js";
+import { MODEL_CATALOG, openRouterModel } from "./ai-models.js";
 import ModelPanel from "./ModelPanel.jsx";
 import InstallApp, { useInstall } from "./InstallApp.jsx";
 import {
@@ -286,12 +286,25 @@ export default function App() {
   );
   const tutor = getTutor(tutorId);
   const installState = useInstall();
-  const availableModels = aiStatus.models?.length
+  const baseModels = aiStatus.models?.length
     ? aiStatus.models
     : MODEL_CATALOG.map((m) => ({
         ...m,
         available: aiStatus.aiAvailable && m.provider === "openai",
       }));
+  const dynamicChoice = openRouterModel(modelChoice);
+  const routerConnection = baseModels.find((m) => m.provider === "openrouter");
+  const availableModels =
+    dynamicChoice && !baseModels.some((m) => m.id === modelChoice)
+      ? [
+          ...baseModels,
+          {
+            ...dynamicChoice,
+            available: Boolean(routerConnection?.available),
+            sessionKey: Boolean(routerConnection?.sessionKey),
+          },
+        ]
+      : baseModels;
   const desiredModel =
     modelChoice === "auto"
       ? availableModels.find((m) => m.available)?.id

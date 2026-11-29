@@ -236,7 +236,7 @@ test("character and model APIs validate input and expose no secrets", async ({
   const status = await request.get("/api/status");
   expect(status.ok()).toBe(true);
   const data = await status.json();
-  expect(data.models).toHaveLength(6);
+  expect(data.models.length).toBeGreaterThanOrEqual(31);
   expect(JSON.stringify(data)).not.toMatch(/sk-|apiKey/);
   const invalid = await request.post("/api/connections", {
     headers: { "x-sbud-client": "web" },
@@ -406,14 +406,14 @@ test('NVIDIA is a first-class provider, verifies its key and selects the hosted 
     await r.fulfill({ json: { aiAvailable: true, models: MODEL_CATALOG.map(m => ({ ...m, available: m.provider === 'nvidia', sessionKey: m.provider === 'nvidia' })) } });
   });
   await page.goto('/#ai');
-  await page.getByRole('button', { name: /Llama 3\.3 70B/ }).click();
+  await page.locator('.model-option').filter({ hasText: 'NVIDIA' }).click();
   await expect(page.getByLabel('AI provider', { exact: true })).toHaveValue('nvidia');
   await expect(page.getByLabel('API base URL', { exact: true })).toHaveCount(0);
   const key = page.locator('#ai-key');
   await key.fill('fake-nvidia-ui-key');
   await page.getByRole('button', { name: 'Connect securely' }).click();
   await expect(page.locator('.model-option.selected')).toContainText('Llama 3.3 70B');
-  expect(submitted).toEqual({ provider: 'nvidia', apiKey: 'fake-nvidia-ui-key' });
+  expect(submitted).toEqual({ provider: 'nvidia', modelId: 'nvidia-llama', apiKey: 'fake-nvidia-ui-key' });
   await expect(key).toHaveValue('');
   expect(await page.evaluate(() => JSON.stringify({ ...localStorage }))).not.toContain('fake-nvidia-ui-key');
 });

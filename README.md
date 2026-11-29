@@ -2,7 +2,7 @@
 
 Four personalities. Your syllabus. A study companion that makes it click.
 
-A responsive, installable study app with original character artwork, real-time **Three.js 3D tutors**, browser speech, syllabus uploads, and server-side integrations for **OpenAI, Anthropic Claude, Google Gemini, NVIDIA, and custom providers in multiple API formats**.
+A responsive, installable study app with original character artwork, real-time **Three.js 3D tutors**, browser speech, syllabus uploads, and server-side integrations for **OpenAI, Anthropic Claude, Google Gemini, NVIDIA, OpenRouter, Groq, Cloudflare Workers AI, Cohere, Cerebras, and custom providers in multiple API formats**.
 
 ## Run it
 
@@ -93,7 +93,7 @@ For public-host safety, only public HTTPS endpoints on port 443 are supported, w
 
 ```sh
 cp .env.example .env
-# Set any of OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY, NVIDIA_API_KEY locally.
+# Set the provider keys you need; see .env.example for all supported variables.
 npm run dev
 ```
 
@@ -103,13 +103,37 @@ Server-configured providers appear as ready models. Session keys take precedence
 
 - **OpenAI:** GPT-4.1 mini and GPT-4o, via Chat Completions.
 - **Anthropic:** Claude Sonnet 4.5, via the native Messages API.
-- **Google:** Gemini 2.5 Flash, via `generateContent`.
+- **Google:** Gemini 2.5 Flash plus Gemini 4 Hydrogen, Gemini 3.8 Flash, Gemini 3.6 Flash, and Gemini 3.5 Flash-Lite via `generateContent`. Eligible free-tier projects have model-specific quotas; paid projects can be billed.
 - **NVIDIA:** Llama 3.3 70B (`meta/llama-3.3-70b-instruct`) at `https://integrate.api.nvidia.com/v1/chat/completions`. Select **NVIDIA** and paste an NVIDIA API Catalog key; no custom endpoint setup is needed. Optional server-managed key: `NVIDIA_API_KEY`. Availability and quota depend on the NVIDIA account.
+- **OpenRouter:** `openrouter/free` plus live-discovered, zero-priced `:free` text-chat variants. One key works across its free catalog. Native OpenRouter requests never specify paid fallbacks and set zero prompt/completion/request price caps. Manual/dynamic IDs must match the strict `openrouter:organization/model:free` pattern.
+- **Groq:** GPT-OSS 20B, GPT-OSS 120B, and Qwen 3.8 27B. Free-plan availability and account/model quotas apply; paid-tier accounts can be billed.
+- **Cloudflare Workers AI:** 12 presets across Llama, Gemma, Qwen, DeepSeek, Mistral, Granite, and GLM. Enter your 32-hex-character account ID and a scoped Workers AI API token (Workers AI Read), **not a Global API Key**. Account changes clear the input token. The backend binds the account ID to the encrypted session and uses only Cloudflare's fixed HTTPS host. Server setup needs both `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+- **Cohere:** Command A, Command A+, and Command R7B through Cohere's compatibility endpoint. Evaluation keys have limited free usage **for evaluation, not production**; production keys are paid.
+- **Cerebras:** GPT-OSS 120B and Qwen 3.8 27B. **Limited trial, not ongoing free access**; currently requires a verified payment method and credits expire after 30 days.
 - **Custom:** your session-configured model and public HTTPS base URL, using the selected Chat Completions, Anthropic Messages, or Gemini GenerateContent format.
+
+### Finding and connecting free access
+
+Open **AI settings** → **Set up free auto router**, or filter **Free models & free tiers** and choose a model. Use **Get a provider key** to obtain your own credentials directly from that provider, then **Connect securely**. S-Bud cannot create provider accounts or grant free credits. Connecting verifies the exact selected model, not every model listed for that account. Other models using that key are selectable but may have different permissions/quotas. No keys are included in the deployment. Without a key, local study mode remains available (not generative AI).
+
+The app includes **31 presets** (including existing paid/custom choices) plus the current OpenRouter free catalog. `/api/free-models` reads OpenRouter's public model list without sending credentials or study text, accepts only safe `:free` IDs with zero listed pricing and text-chat support, coalesces concurrent requests, caches for ten minutes per server instance, backs off after errors, and bounds upstream time/body size. Discovery failure is labeled; only the built-in free router and any explicitly stale cached entries remain, never substituted paid models. Selected dynamic IDs persist independently of catalog availability; retired models fail honestly. Browser filters distinguish free tiers, limited trials/evaluation/credits, paid APIs, and connected models.
+
+**Free-tier availability is not a billing guarantee.** Quotas are shared by account, models can retire, and provider terms/eligibility/data-use policies change. Keep accounts on the provider's free plan to avoid paid overages; use provider-side spending controls. There is no cross-provider fallback, automatic account rotation, or bypass of usage limits. Free-tier study text may be retained or used for training by providers; OpenRouter forwards to third-party model hosts. All providers preserve S-Bud's server-verified file-only mode.
+
+Official references checked **2026-11-29**:
+
+| Provider | Access category | Official reference |
+| --- | --- | --- |
+| OpenRouter | Zero-priced free variants/router, quota-limited | [Free variants and paid-fallback warning](https://openrouter.ai/docs/guides/routing/model-variants/free) |
+| Groq | Eligible Free Plan; account/model limits apply | [Models](https://console.groq.com/docs/models), [limits](https://console.groq.com/docs/rate-limits) |
+| Gemini | Free tier for selected models/projects; paid-tier billing differs | [Pricing and data use](https://ai.google.dev/gemini-api/docs/pricing) |
+| Cloudflare | 10,000 Neurons/day on Workers Free; paid plans can bill overages | [Pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/), [compatible endpoint](https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/) |
+| Cohere | Limited evaluation keys; not production free access | [Key types and limits](https://docs.cohere.com/docs/rate-limits) |
+| Cerebras | $5 / 30-day trial with verified payment method, not recurring free quota | [Trial conditions and limits](https://inference-docs.cerebras.ai/support/rate-limits) |
 
 The native allowlist and custom slot live in `src/ai-models.js`; custom model IDs are validated and bound to the verified session, not taken from individual chat requests. Model availability depends on the provider/account and may change over time. Choosing a different model really changes the upstream model identifier. Provider adapters normalize response text, use timeouts, and report authorization, credit/rate-limit, empty-response, and network failures without exposing upstream bodies or credentials.
 
-**Network requirement:** the host must allow outbound requests to `api.openai.com`, `api.anthropic.com`, `generativelanguage.googleapis.com`, and/or `integrate.api.nvidia.com`, plus any selected custom provider host. This Arena sandbox restricts outbound access to those hosts, and no real provider key was supplied, so paid/live-provider responses have not been verified here. Native request/response formats and selection are covered with mocked adapter and browser tests. No model is falsely shown as connected when setup fails. Deploy to a host with provider network access for live tutoring.
+**Network requirement:** the host must allow outbound requests to `api.openai.com`, `api.anthropic.com`, `generativelanguage.googleapis.com`, `integrate.api.nvidia.com`, `openrouter.ai`, `api.groq.com`, `api.cloudflare.com`, `api.cohere.ai`, and/or `api.cerebras.ai`, plus any selected custom provider host. This Arena sandbox restricts outbound access to those hosts, and no real provider key was supplied, so paid/live-provider responses have not been verified here. Native request/response formats and selection are covered with mocked adapter and browser tests. No model is falsely shown as connected when setup fails. Deploy to a host with provider network access for live tutoring.
 
 ## Install on a phone or desktop
 
@@ -185,6 +209,7 @@ src/ModelPanel.jsx      Provider/model selection and session connection
 src/InstallApp.jsx      Real install prompt and platform instructions
 src/ai-models.js        Shared model allowlist
 src/study.js            Lessons, syllabus parser, source retrieval
+free-models.mjs         Bounded, cached discovery of zero-priced OpenRouter variants
 src/upgrade.css         Personality studio visual design
 ai.mjs                  Native server-side AI provider adapters
 app.mjs                 Shared Express API

@@ -3163,3 +3163,78 @@ body {
     flex-shrink: 1;
   }
 }
+
+.free-ai-guide,
+.provider-access-info {
+  border: 1px solid #dbdfca;
+  border-radius: 12px;
+  background: #f8faef;
+  padding: 16px;
+  color: #485235;
+  margin: 16px 0;
+}
+.free-ai-guide strong,
+.provider-access-info strong {
+  font-size: 13px;
+}
+.free-ai-guide p,
+.provider-access-info p {
+  font-size: 11px;
+  line-height: 1.7;
+  margin: 10px 0;
+}
+.provider-access-info a {
+  display: inline-block;
+  font-size: 11px;
+  text-decoration: underline;
+  margin: 8px 14px 0 0;
+  color: #49682a;
+}
+.model-filters {
+  display: flex;
+  gap: 12px;
+  margin: 18px 0;
+}
+.model-filters label {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 11px;
+}
+.model-filters input,
+.model-filters select {
+  min-width: 0;
+  width: 100%;
+  padding: 10px;
+  border: 1px solid #ddd2e8;
+  border-radius: 8px;
+  background: white;
+  font: inherit;
+}
+.model-access-label {
+  display: block;
+  font-style: normal;
+  font-size: 9px;
+  color: #617b41;
+  margin-top: 5px;
+  letter-spacing: 0.04em;
+}
+.model-panel .model-list {
+  max-height: 430px;
+  overflow-y: auto;
+  padding: 3px;
+}
+.model-panel .model-option strong {
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+.model-panel .model-option > span:nth-child(2) > span {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 480px) {
+  .model-filters {
+    flex-direction: column;
+  }
+}

@@ -3,15 +3,17 @@ import {
   validateCustomProvider,
   customProviderFetch,
 } from "./custom-provider.mjs";
-import { getModel, MODEL_CATALOG } from "./src/ai-models.js";
+import {
+  getModel,
+  MODEL_CATALOG,
+  PROVIDERS,
+  validateCloudflareAccountId,
+} from "./src/ai-models.js";
 import { getTutor } from "./src/tutors.js";
 
-export const PROVIDER_ENV = {
-  openai: "OPENAI_API_KEY",
-  anthropic: "ANTHROPIC_API_KEY",
-  google: "GEMINI_API_KEY",
-  nvidia: "NVIDIA_API_KEY",
-};
+export const PROVIDER_ENV = Object.fromEntries(
+  PROVIDERS.filter((p) => p.env).map((p) => [p.id, p.env]),
+);
 export { MODEL_CATALOG };
 
 export function buildSystemPrompt({
@@ -35,6 +37,7 @@ export async function requestTutor({
   topic,
   apiKey,
   sourceOnly = false,
+  cloudflareAccountId,
   custom,
   fetchImpl,
   maxTokens = 1200,
@@ -88,23 +91,57 @@ export async function requestTutor({
       generationConfig: {
         temperature: 0.65,
         maxOutputTokens: outputLimit,
-        ...(!customConfig ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
+        ...(!customConfig
+          ? {
+              thinkingConfig:
+                selected.model === "gemini-2.5-flash"
+                  ? { thinkingBudget: 0 }
+                  : { thinkingLevel: "LOW" },
+            }
+          : {}),
       },
     };
   } else {
+    const provider = PROVIDERS.find((p) => p.id === selected.provider);
     url = customConfig
       ? `${customConfig.baseUrl}/chat/completions`
-      : selected.provider === "nvidia"
-        ? "https://integrate.api.nvidia.com/v1/chat/completions"
-        : "https://api.openai.com/v1/chat/completions";
+      : selected.provider === "cloudflare"
+        ? `https://api.cloudflare.com/client/v4/accounts/${validateCloudflareAccountId(cloudflareAccountId)}/ai/v1/chat/completions`
+        : provider?.endpoint;
+    if (!url) throw new Error("Unsupported provider endpoint.");
     headers.Authorization = `Bearer ${apiKey}`;
     body = {
       model: selected.model,
       temperature: 0.65,
       max_tokens: outputLimit,
-      messages: [{ role: "system", content: system }, ...messages],
+      messages: [
+        {
+          role: selected.provider === "cohere" ? "developer" : "system",
+          content: system,
+        },
+        ...messages,
+      ],
     };
   }
+  if (selected.provider === "openrouter") {
+    // Defense in depth: the native adapter never routes to a paid model.
+    if (
+      selected.model !== "openrouter/free" &&
+      !selected.model.endsWith(":free")
+    )
+      throw new Error("Only free OpenRouter models are allowed.");
+    body.provider = { max_price: { prompt: 0, completion: 0, request: 0 } };
+  }
+  if (
+    selected.provider === "cohere" &&
+    selected.model === "command-a-plus-05-2026"
+  )
+    body.reasoning_effort = "none";
+  if (
+    ["groq", "cerebras"].includes(selected.provider) &&
+    selected.model.includes("gpt-oss")
+  )
+    body.reasoning_effort = "low";
   if (customConfig?.authType === "bearer-token") {
     delete headers["x-api-key"];
     delete headers["x-goog-api-key"];
@@ -129,6 +166,10 @@ export async function requestTutor({
     );
   }
   if (!response.ok) {
+    if (response.status === 402)
+      throw new Error(
+        `${selected.company} has no available free quota or credits. Check your account or choose another provider. No paid fallback was attempted.`,
+      );
     if ([401, 403].includes(response.status))
       throw new Error(
         `${selected.company} rejected the API key or model access. Check your provider account.`,

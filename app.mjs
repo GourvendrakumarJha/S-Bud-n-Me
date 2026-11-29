@@ -1,3 +1,9 @@
+import { createFreeModelDiscovery } from "./free-models.mjs";
+import {
+  getModel,
+  isSupportedModel,
+  validateCloudflareAccountId,
+} from "./src/ai-models.js";
 import { connectionCredential } from "./credentials.mjs";
 import { validateCustomProvider } from "./custom-provider.mjs";
 import express from "express";
@@ -15,6 +21,7 @@ app.use("/api", (_req, res, next) => {
 app.use(express.json({ limit: "1mb" }));
 const sessions = createSessionStore();
 const requests = new Map();
+const discoverFreeModels = createFreeModelDiscovery();
 function limit(req, res, kind, count) {
   const now = Date.now();
   for (const [key, v] of requests)
@@ -38,8 +45,11 @@ function status(req, suppliedSession) {
       ? { model: session.custom.model, name: session.custom.model }
       : {}),
     available: Boolean(
-      session?.keys[model.provider] ||
-        process.env[PROVIDER_ENV[model.provider]],
+      (session?.keys[model.provider] ||
+        process.env[PROVIDER_ENV[model.provider]]) &&
+        (model.provider !== "cloudflare" ||
+          session?.cloudflareAccountId ||
+          /^[a-fA-F0-9]{32}$/.test(process.env.CLOUDFLARE_ACCOUNT_ID || "")),
     ),
     sessionKey: Boolean(session?.keys[model.provider]),
   }));
@@ -53,6 +63,10 @@ function status(req, suppliedSession) {
 app.get("/api/status", (req, res) => {
   res.set("Cache-Control", "no-store").json(status(req));
 });
+app.get("/api/free-models", async (req, res) => {
+  if (!limit(req, res, "catalog", 30)) return;
+  res.json(await discoverFreeModels());
+});
 app.post("/api/connections", async (req, res) => {
   if (!limit(req, res, "connect", 5)) return;
   if (req.headers["x-sbud-client"] !== "web")
@@ -65,6 +79,8 @@ app.post("/api/connections", async (req, res) => {
     model: customModel,
     format,
     authType,
+    modelId,
+    accountId,
   } = req.body || {};
   let credential;
   try {
@@ -72,13 +88,29 @@ app.post("/api/connections", async (req, res) => {
   } catch (error) {
     return res.status(400).json({ error: error.message });
   }
-  if (!sessions.available)
+  const model =
+    modelId === undefined
+      ? MODEL_CATALOG.find((m) => m.provider === provider)
+      : isSupportedModel(modelId)
+        ? getModel(modelId)
+        : null;
+  if (!model || model.provider !== provider)
     return res
-      .status(503)
-      .json({
-        error:
-          "Configure SESSION_ENCRYPTION_KEY on this server to enable secure session keys, or use server-managed provider keys.",
-      });
+      .status(400)
+      .json({ error: "Choose a model from the selected provider." });
+  let cloudflareAccountId;
+  if (provider === "cloudflare") {
+    try {
+      cloudflareAccountId = validateCloudflareAccountId(accountId);
+    } catch (error) {
+      return res.status(400).json({ error: error.message });
+    }
+  }
+  if (!sessions.available)
+    return res.status(503).json({
+      error:
+        "Configure SESSION_ENCRYPTION_KEY on this server to enable secure session keys, or use server-managed provider keys.",
+    });
   let custom;
   if (provider === "custom") {
     try {
@@ -93,15 +125,17 @@ app.post("/api/connections", async (req, res) => {
     }
   }
   try {
-    const model = MODEL_CATALOG.find((m) => m.provider === provider);
     await requestTutor({
       modelId: model.id,
       tutorId: "bud",
       topic: "Connection check",
-      maxTokens: 16,
+      maxTokens: ["groq", "cerebras", "openrouter", "google"].includes(provider)
+        ? 256
+        : 64,
       context: "No study material. This is a connection test.",
       messages: [{ role: "user", content: "Reply with just: Connected." }],
       apiKey: credential,
+      cloudflareAccountId,
       custom,
     });
     const previous = sessions.read(req).session;
@@ -110,6 +144,10 @@ app.post("/api/connections", async (req, res) => {
       res,
       { ...previous?.keys, [provider]: credential },
       custom || previous?.custom,
+      {
+        cloudflareAccountId:
+          cloudflareAccountId || previous?.cloudflareAccountId,
+      },
     );
     res.json(status(req, session));
   } catch (error) {
@@ -135,7 +173,7 @@ app.post("/api/chat", async (req, res) => {
   if (
     typeof sourceOnly !== "boolean" ||
     (sourceOnly && (typeof context !== "string" || !context.trim())) ||
-    !MODEL_CATALOG.some((m) => m.id === modelId) ||
+    !isSupportedModel(modelId) ||
     !Array.isArray(messages) ||
     !messages.length ||
     messages.length > 24 ||
@@ -152,7 +190,7 @@ app.post("/api/chat", async (req, res) => {
     return res
       .status(400)
       .json({ error: "Choose a supported model and send a shorter question." });
-  const model = MODEL_CATALOG.find((m) => m.id === modelId);
+  const model = getModel(modelId);
   const { session } = sessions.read(req);
   const apiKey =
     session?.keys[model.provider] || process.env[PROVIDER_ENV[model.provider]];
@@ -169,18 +207,18 @@ app.post("/api/chat", async (req, res) => {
       topic,
       apiKey,
       sourceOnly,
+      cloudflareAccountId:
+        session?.cloudflareAccountId || process.env.CLOUDFLARE_ACCOUNT_ID,
       custom: session?.custom,
     });
-    res
-      .set("Cache-Control", "no-store")
-      .json({
-        reply,
-        model:
-          session?.custom && model.provider === "custom"
-            ? session.custom.model
-            : model.name,
-        tutorId,
-      });
+    res.set("Cache-Control", "no-store").json({
+      reply,
+      model:
+        session?.custom && model.provider === "custom"
+          ? session.custom.model
+          : model.name,
+      tutorId,
+    });
   } catch (error) {
     res.status(502).json({ error: error.message });
   }
