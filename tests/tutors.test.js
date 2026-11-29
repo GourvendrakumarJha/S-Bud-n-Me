@@ -198,8 +198,8 @@ test("provider errors are useful and never leak response bodies or credentials",
     /no text/,
   );
 });
-test("catalog covers three providers with distinct valid model choices", () => {
-  assert.equal(new Set(MODEL_CATALOG.map((m) => m.provider)).size, 3);
+test("catalog covers native and custom providers with distinct model choices", () => {
+  assert.equal(new Set(MODEL_CATALOG.map((m) => m.provider)).size, 4);
   assert.equal(
     new Set(MODEL_CATALOG.map((m) => m.id)).size,
     MODEL_CATALOG.length,

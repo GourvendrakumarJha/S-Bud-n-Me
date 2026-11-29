@@ -25,6 +25,8 @@ export default function ModelPanel({
   const safeToConnect = !embedded && window.isSecureContext;
   const [provider, setProvider] = useState("openai");
   const [key, setKey] = useState("");
+  const [baseUrl, setBaseUrl] = useState("");
+  const [customModel, setCustomModel] = useState("");
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -50,7 +52,7 @@ export default function ModelPanel({
       const response = await fetch("/api/connections", {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-sbud-client": "web" },
-        body: JSON.stringify({ provider, apiKey: key }),
+        body: JSON.stringify({ provider, apiKey: key, ...(provider === "custom" ? { baseUrl, model: customModel } : {}) }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Connection failed.");
@@ -188,8 +190,28 @@ export default function ModelPanel({
           <option value="openai">OpenAI</option>
           <option value="anthropic">Anthropic</option>
           <option value="google">Google Gemini</option>
+          <option value="custom">Custom · OpenAI-compatible</option>
         </select>
-        <label htmlFor="ai-key">API key · never saved to your device</label>
+        {provider === "custom" && (
+          <>
+            <label htmlFor="ai-base-url">API base URL</label>
+            <input id="ai-base-url" type="url" value={baseUrl}
+              onChange={(e) => { setBaseUrl(e.target.value); setKey(""); setShow(false); }}
+              placeholder="https://api.your-provider.com/v1" maxLength={300}
+              autoComplete="off" spellCheck={false} disabled={busy || !safeToConnect} />
+            <label htmlFor="ai-custom-model">Model ID</label>
+            <input id="ai-custom-model" value={customModel}
+              onChange={(e) => setCustomModel(e.target.value)}
+              placeholder="Exact model ID from your provider" maxLength={160}
+              autoComplete="off" spellCheck={false} disabled={busy || !safeToConnect} />
+            <p>Supports OpenAI-compatible Chat Completions with Bearer API keys.
+              Enter the base URL (often ending in /v1), not /chat/completions.
+              Only public HTTPS endpoints on port 443 are allowed—not localhost.
+              Your key and selected study excerpts go to this provider. Only use an endpoint you trust.
+              Changing the URL clears the key; paste the key last.</p>
+          </>
+        )}
+        <label htmlFor="ai-key">API key · never stored in plaintext on your device</label>
         <div className="secret-input">
           <input
             id="ai-key"
@@ -216,7 +238,7 @@ export default function ModelPanel({
         )}
         <button
           className="button button-purple full-width"
-          disabled={busy || !safeToConnect || key.trim().length < 16}
+          disabled={busy || !safeToConnect || key.trim().length < (provider === "custom" ? 1 : 16) || (provider === "custom" && (!baseUrl.trim() || !customModel.trim()))}
           onClick={connect}
         >
           {busy ? (

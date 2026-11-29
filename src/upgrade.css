@@ -1205,7 +1205,8 @@ body {
   color: #b19ac3;
   margin: 16px 0 7px;
 }
-.connect-ai-box > select {
+.connect-ai-box > select,
+.connect-ai-box > input {
   width: 100%;
   border: 1px solid #e2d4ed;
   border-radius: 7px;
@@ -2950,7 +2951,8 @@ body {
   .connect-ai-box > label {
     font-size: 7px;
   }
-  .connect-ai-box > select {
+  .connect-ai-box > select,
+.connect-ai-box > input {
     font-size: 9px;
   }
   .secret-input > input {

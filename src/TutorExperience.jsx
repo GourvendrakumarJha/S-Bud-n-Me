@@ -138,7 +138,7 @@ export function TutorShowcase({
         </div>
         <button className="hero-model-pill" onClick={onModels}>
           <Sparkles size={13} />
-          <span>{modelName || "3 AI providers. Your choice."}</span>
+          <span>{modelName || "Your AI provider. Your choice."}</span>
           <ArrowUpRight size={12} />
         </button>
       </div>

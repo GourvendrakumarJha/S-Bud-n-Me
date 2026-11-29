@@ -1,8 +1,9 @@
+import { validateCustomProvider } from "./custom-provider.mjs";
 import { randomBytes, createCipheriv, createDecipheriv } from 'node:crypto';
 
 export const SESSION_AGE = 4 * 60 * 60 * 1000;
 const COOKIE = 'sbud_session';
-const PROVIDERS = ['openai', 'anthropic', 'google'];
+const PROVIDERS = ['openai', 'anthropic', 'google', 'custom'];
 
 // Serverless instances share no memory: authenticated encryption lets a session
 // survive cold starts without putting plaintext API keys in browser storage.
@@ -27,6 +28,8 @@ export function createSessionStore({ env = process.env, now = Date.now } = {}) {
         decipher.setAuthTag(tag);
         const session = JSON.parse(Buffer.concat([decipher.update(data), decipher.final()]).toString('utf8'));
         if (session.version !== 1 || !Number.isFinite(session.expires) || session.expires <= now() || session.expires > now() + SESSION_AGE || !session.keys || Array.isArray(session.keys) || Object.keys(session.keys).some(p => !PROVIDERS.includes(p) || typeof session.keys[p] !== 'string' || session.keys[p].length > 500)) throw new Error('Expired or invalid session');
+        if (session.custom) session.custom = validateCustomProvider(session.custom);
+        if (session.keys.custom && !session.custom) throw new Error("Missing custom provider");
         return { id, session };
       } catch { return { id: null, session: null }; }
     }
@@ -37,9 +40,11 @@ export function createSessionStore({ env = process.env, now = Date.now } = {}) {
     }
     return { id, session };
   }
-  function save(req, res, keys) {
+  function save(req, res, keys, custom) {
     if (mode === 'unavailable') throw new Error('Session-key connections need SESSION_ENCRYPTION_KEY configured on this host. Server-managed provider keys still work.');
     const session = { version: 1, keys, expires: now() + SESSION_AGE };
+    if (custom) session.custom = validateCustomProvider(custom);
+    if (keys.custom && !session.custom) throw new Error('Missing custom provider configuration.');
     let id;
     if (encryptionKey) {
       const iv = randomBytes(12);

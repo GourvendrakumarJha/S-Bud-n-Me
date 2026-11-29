@@ -1,3 +1,4 @@
+import { validateCustomProvider, customProviderFetch } from "./custom-provider.mjs";
 import { getModel, MODEL_CATALOG } from "./src/ai-models.js";
 import { getTutor } from "./src/tutors.js";
 
@@ -21,10 +22,14 @@ export async function requestTutor({
   context,
   topic,
   apiKey,
-  fetchImpl = fetch,
+  custom,
+  fetchImpl,
   maxTokens = 1200,
 }) {
-  const selected = getModel(modelId);
+  const selected = { ...getModel(modelId) };
+  const customConfig = selected.provider === "custom" ? validateCustomProvider(custom) : null;
+  if (customConfig) selected.model = customConfig.model;
+  const send = fetchImpl || (customConfig ? customProviderFetch : fetch);
   const outputLimit = Math.max(16, Math.min(1200, maxTokens));
   const system = buildSystemPrompt({ tutorId, topic, context });
   const headers = { "Content-Type": "application/json" };
@@ -62,7 +67,7 @@ export async function requestTutor({
       },
     };
   } else {
-    url = "https://api.openai.com/v1/chat/completions";
+    url = customConfig ? `${customConfig.baseUrl}/chat/completions` : "https://api.openai.com/v1/chat/completions";
     headers.Authorization = `Bearer ${apiKey}`;
     body = {
       model: selected.model,
@@ -73,17 +78,20 @@ export async function requestTutor({
   }
   let response;
   try {
-    response = await fetchImpl(url, {
+    response = await send(url, {
       method: "POST",
       signal: AbortSignal.timeout(45000),
       headers,
       body: JSON.stringify(body),
+      redirect: "error",
     });
   } catch (error) {
     throw new Error(
       error.name === "TimeoutError"
         ? "The model took too long. Please try again."
-        : `This server could not reach ${selected.company}. Check server internet access and try again.`,
+        : customConfig
+          ? "Could not reach the custom provider. Check the base URL, public DNS, HTTPS access, and try again."
+          : `This server could not reach ${selected.company}. Check server internet access and try again.`,
     );
   }
   if (!response.ok) {
@@ -99,7 +107,9 @@ export async function requestTutor({
       `${selected.company} could not complete this request (HTTP ${response.status}). Check model availability and try again.`,
     );
   }
-  const data = await response.json();
+  let data;
+  try { data = await response.json(); }
+  catch { throw new Error("The provider returned an unreadable response. Check the API base URL and model ID."); }
   const reply =
     selected.provider === "anthropic"
       ? data.content
@@ -111,8 +121,8 @@ export async function requestTutor({
             ?.filter((p) => !p.thought)
             .map((p) => p.text || "")
             .join("\n")
-        : data.choices?.[0]?.message?.content;
-  if (!reply?.trim())
+        : data?.choices?.[0]?.message?.content;
+  if (typeof reply !== "string" || !reply.trim())
     throw new Error(
       "The model returned no text. Please rephrase your question.",
     );

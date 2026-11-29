@@ -2,7 +2,7 @@
 
 Four personalities. Your syllabus. A study companion that makes it click.
 
-A responsive, installable study app with original character artwork, real-time **Three.js 3D tutors**, browser speech, syllabus uploads, and native server-side integrations for **OpenAI, Anthropic Claude, and Google Gemini**.
+A responsive, installable study app with original character artwork, real-time **Three.js 3D tutors**, browser speech, syllabus uploads, and server-side integrations for **OpenAI, Anthropic Claude, Google Gemini, and custom OpenAI-compatible providers**.
 
 ## Run it
 
@@ -53,6 +53,20 @@ No provider credentials are bundled. The app clearly distinguishes **local study
 
 Keys are sent to the same-origin backend and expire after **four hours**. Local single-node mode keeps keys in server memory with a random HttpOnly cookie; a restart clears them. On Vercel, keys are protected inside an **AES-256-GCM encrypted, authenticated HttpOnly, SameSite=Strict, Secure cookie**, using a server-only encryption secret shared by instances. Plaintext keys are never stored in localStorage, service-worker caches, chat history, files, logs, or the model prompt. The password field clears after verification. Disconnect deletes this browser’s cookie; a copied encrypted cookie remains valid until expiry (revoke the provider key if compromised). Full-tab connection avoids third-party cookie restrictions in embedded previews.
 
+### Custom providers — OpenAI-compatible APIs
+
+In **AI settings**, choose **Custom · OpenAI-compatible**, then enter:
+
+1. **API base URL:** the provider’s HTTPS API root (often ending in `/v1`). Do not include `/chat/completions`—the app appends it.
+2. **Model ID:** the exact identifier from that provider’s documentation, including any organization prefix or suffix.
+3. **API key:** paste this last, then select **Connect securely**. Changing the endpoint clears and re-masks the key to avoid sending it to the wrong service.
+
+This supports non-streaming **OpenAI-compatible Chat Completions** with `Authorization: Bearer` authentication, a system message, `temperature`, and `max_tokens`. It does not support arbitrary API protocols, custom headers, OAuth flows, or a Responses-only endpoint. One custom endpoint/model can be connected per browser session; reconnect to replace it. Native providers can remain connected alongside it. The chosen custom model name appears in the model selector and study session.
+
+Your API key and selected study context are sent to the endpoint you enter: **only use a provider you trust**. Custom credentials and endpoint/model configuration use the same four-hour protected session as native keys, never localStorage. Disconnect removes all session connections. Provider pricing, model access, daily quotas, and rate limits still apply; this feature does not grant free or unlimited tokens.
+
+For public-host safety, only public HTTPS endpoints on port 443 are supported, without URL credentials, query parameters, or fragments. Localhost/private/link-local/reserved IPs and mixed private/public DNS results are blocked. DNS is checked at socket connection time and that address is used directly, redirects are not followed, upstream response bodies are capped at 2 MiB, and the normal request timeout applies. A Vercel deployment cannot reach an Ollama instance on your laptop through `localhost`. Custom provider secrets are session-only; the server-managed environment variables below remain for native providers.
+
 ### Option B — server-managed keys
 
 ```sh
@@ -68,10 +82,11 @@ Server-configured providers appear as ready models. Session keys take precedence
 - **OpenAI:** GPT-4.1 mini and GPT-4o, via Chat Completions.
 - **Anthropic:** Claude Sonnet 4.5, via the native Messages API.
 - **Google:** Gemini 2.5 Flash, via `generateContent`.
+- **Custom:** your session-configured model and public HTTPS base URL, via OpenAI-compatible Chat Completions.
 
-The allowlisted catalog lives in `src/ai-models.js`. Model availability depends on the provider/account and may change over time. Choosing a different model really changes the upstream model identifier. Provider adapters normalize response text, use timeouts, and report authorization, credit/rate-limit, empty-response, and network failures without exposing upstream bodies or credentials.
+The native allowlist and custom slot live in `src/ai-models.js`; custom model IDs are validated and bound to the verified session, not taken from individual chat requests. Model availability depends on the provider/account and may change over time. Choosing a different model really changes the upstream model identifier. Provider adapters normalize response text, use timeouts, and report authorization, credit/rate-limit, empty-response, and network failures without exposing upstream bodies or credentials.
 
-**Network requirement:** the host must allow outbound requests to `api.openai.com`, `api.anthropic.com`, and/or `generativelanguage.googleapis.com`. This Arena sandbox restricts outbound access to those hosts, and no real provider key was supplied, so paid/live-provider responses have not been verified here. Native request/response formats and selection are covered with mocked adapter and browser tests. No model is falsely shown as connected when setup fails. Deploy to a host with provider network access for live tutoring.
+**Network requirement:** the host must allow outbound requests to `api.openai.com`, `api.anthropic.com`, and/or `generativelanguage.googleapis.com`, plus any selected custom provider host. This Arena sandbox restricts outbound access to those hosts, and no real provider key was supplied, so paid/live-provider responses have not been verified here. Native request/response formats and selection are covered with mocked adapter and browser tests. No model is falsely shown as connected when setup fails. Deploy to a host with provider network access for live tutoring.
 
 ## Install on a phone or desktop
 

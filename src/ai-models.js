@@ -39,6 +39,11 @@ export const MODEL_CATALOG = [
     mark: "✦",
     color: "#6b8bd8",
   },
+  {
+    id: "custom", provider: "custom", model: "custom",
+    name: "Custom model", company: "Custom provider",
+    note: "Your OpenAI-compatible API", mark: "◇", color: "#7248c8",
+  },
 ];
 export function getModel(id) {
   return MODEL_CATALOG.find((m) => m.id === id) || MODEL_CATALOG[0];

@@ -1,3 +1,4 @@
+import { validateCustomProvider } from "./custom-provider.mjs";
 import express from "express";
 import { createSessionStore } from "./session-store.mjs";
 import { requestTutor, MODEL_CATALOG, PROVIDER_ENV } from "./ai.mjs";
@@ -32,6 +33,7 @@ function status(req, suppliedSession) {
   const session = suppliedSession || sessions.read(req).session;
   const models = MODEL_CATALOG.map((model) => ({
     ...model,
+    ...(model.provider === "custom" && session?.custom ? { model: session.custom.model, name: session.custom.model } : {}),
     available: Boolean(
       session?.keys[model.provider] ||
       process.env[PROVIDER_ENV[model.provider]],
@@ -54,11 +56,11 @@ app.post("/api/connections", async (req, res) => {
     return res
       .status(400)
       .json({ error: "Please connect from the app’s AI settings." });
-  const { provider, apiKey } = req.body || {};
+  const { provider, apiKey, baseUrl, model: customModel } = req.body || {};
   if (
-    !Object.hasOwn(PROVIDER_ENV, provider) ||
+    !(provider === "custom" || Object.hasOwn(PROVIDER_ENV, provider)) ||
     typeof apiKey !== "string" ||
-    apiKey.trim().length < 16 ||
+    apiKey.trim().length < (provider === "custom" ? 1 : 16) ||
     apiKey.length > 500 ||
     /[\r\n]/.test(apiKey)
   )
@@ -66,6 +68,11 @@ app.post("/api/connections", async (req, res) => {
       .status(400)
       .json({ error: "Choose a provider and enter a valid API key." });
   if (!sessions.available) return res.status(503).json({ error: "Configure SESSION_ENCRYPTION_KEY on this server to enable secure session keys, or use server-managed provider keys." });
+  let custom;
+  if (provider === "custom") {
+    try { custom = validateCustomProvider({ baseUrl, model: customModel }); }
+    catch (error) { return res.status(400).json({ error: error.message }); }
+  }
   try {
     const model = MODEL_CATALOG.find((m) => m.provider === provider);
     await requestTutor({
@@ -76,9 +83,10 @@ app.post("/api/connections", async (req, res) => {
       context: "No study material. This is a connection test.",
       messages: [{ role: "user", content: "Reply with just: Connected." }],
       apiKey: apiKey.trim(),
+      custom,
     });
     const previous = sessions.read(req).session;
-    const { session } = sessions.save(req, res, { ...previous?.keys, [provider]: apiKey.trim() });
+    const { session } = sessions.save(req, res, { ...previous?.keys, [provider]: apiKey.trim() }, custom || previous?.custom);
     res.json(status(req, session));
   } catch (error) {
     res.status(502).json({ error: error.message });
@@ -133,10 +141,11 @@ app.post("/api/chat", async (req, res) => {
       context,
       topic,
       apiKey,
+      custom: session?.custom,
     });
     res
       .set("Cache-Control", "no-store")
-      .json({ reply, model: model.name, tutorId });
+      .json({ reply, model: session?.custom && model.provider === "custom" ? session.custom.model : model.name, tutorId });
   } catch (error) {
     res.status(502).json({ error: error.message });
   }

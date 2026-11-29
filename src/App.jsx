@@ -50,7 +50,7 @@ import Buddy, { SproutArt } from "./Buddy.jsx";
 import TutorsPage, { TutorCards, TutorShowcase } from "./TutorExperience.jsx";
 import TutorAvatar from "./TutorAvatar.jsx";
 import { getTutor, localTutorReply, tutorNarration } from "./tutors.js";
-import { MODEL_CATALOG, getModel } from "./ai-models.js";
+import { MODEL_CATALOG } from "./ai-models.js";
 import ModelPanel from "./ModelPanel.jsx";
 import InstallApp, { useInstall } from "./InstallApp.jsx";
 import {
@@ -293,7 +293,7 @@ export default function App() {
     ? desiredModel
     : "local";
   const selectedModel =
-    effectiveModel === "local" ? null : getModel(effectiveModel);
+    effectiveModel === "local" ? null : availableModels.find((m) => m.id === effectiveModel);
   const aiAvailable = Boolean(selectedModel);
   const [focusSeconds, setFocusSeconds] = useState(25 * 60);
   const [focusRunning, setFocusRunning] = useState(false);
