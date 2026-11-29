@@ -1,0 +1,157 @@
+import express from "express";
+import { createSessionStore } from "./session-store.mjs";
+import { requestTutor, MODEL_CATALOG, PROVIDER_ENV } from "./ai.mjs";
+
+const app = express();
+app.disable("x-powered-by");
+// Apply to successful and failed API requests, including JSON parser errors.
+app.use("/api", (_req, res, next) => {
+  res.set("Cache-Control", "no-store");
+  res.set("X-Content-Type-Options", "nosniff");
+  next();
+});
+app.use(express.json({ limit: "1mb" }));
+const sessions = createSessionStore();
+const requests = new Map();
+function limit(req, res, kind, count) {
+  const now = Date.now();
+  for (const [key, v] of requests)
+    if (now - v.start > 60000) requests.delete(key);
+  const key = `${kind}:${req.ip}`;
+  const usage = requests.get(key) || { start: now, count: 0 };
+  if (usage.count >= count) {
+    res
+      .status(429)
+      .json({ error: "A little breather. Please try again in a minute." });
+    return false;
+  }
+  requests.set(key, { ...usage, count: usage.count + 1 });
+  return true;
+}
+function status(req, suppliedSession) {
+  const session = suppliedSession || sessions.read(req).session;
+  const models = MODEL_CATALOG.map((model) => ({
+    ...model,
+    available: Boolean(
+      session?.keys[model.provider] ||
+      process.env[PROVIDER_ENV[model.provider]],
+    ),
+    sessionKey: Boolean(session?.keys[model.provider]),
+  }));
+  return {
+    aiAvailable: models.some((m) => m.available),
+    models,
+    sessionExpires: session?.expires || null,
+    sessionStorage: sessions.mode,
+  };
+}
+app.get("/api/status", (req, res) => {
+  res.set("Cache-Control", "no-store").json(status(req));
+});
+app.post("/api/connections", async (req, res) => {
+  if (!limit(req, res, "connect", 5)) return;
+  if (req.headers["x-sbud-client"] !== "web")
+    return res
+      .status(400)
+      .json({ error: "Please connect from the app’s AI settings." });
+  const { provider, apiKey } = req.body || {};
+  if (
+    !Object.hasOwn(PROVIDER_ENV, provider) ||
+    typeof apiKey !== "string" ||
+    apiKey.trim().length < 16 ||
+    apiKey.length > 500 ||
+    /[\r\n]/.test(apiKey)
+  )
+    return res
+      .status(400)
+      .json({ error: "Choose a provider and enter a valid API key." });
+  if (!sessions.available) return res.status(503).json({ error: "Configure SESSION_ENCRYPTION_KEY on this server to enable secure session keys, or use server-managed provider keys." });
+  try {
+    const model = MODEL_CATALOG.find((m) => m.provider === provider);
+    await requestTutor({
+      modelId: model.id,
+      tutorId: "bud",
+      topic: "Connection check",
+      maxTokens: 16,
+      context: "No study material. This is a connection test.",
+      messages: [{ role: "user", content: "Reply with just: Connected." }],
+      apiKey: apiKey.trim(),
+    });
+    const previous = sessions.read(req).session;
+    const { session } = sessions.save(req, res, { ...previous?.keys, [provider]: apiKey.trim() });
+    res.json(status(req, session));
+  } catch (error) {
+    res.status(502).json({ error: error.message });
+  }
+});
+app.delete("/api/connections", (req, res) => {
+  if (req.headers["x-sbud-client"] !== "web")
+    return res.status(400).json({ error: "Use AI settings to disconnect." });
+  sessions.clear(req, res);
+  res.json(status({ ...req, headers: { ...req.headers, cookie: "" } }));
+});
+app.post("/api/chat", async (req, res) => {
+  if (!limit(req, res, "chat", 15)) return;
+  const {
+    messages,
+    context,
+    topic,
+    tutorId = "bud",
+    modelId = "openai-mini",
+  } = req.body || {};
+  if (
+    !MODEL_CATALOG.some((m) => m.id === modelId) ||
+    !Array.isArray(messages) ||
+    !messages.length ||
+    messages.length > 24 ||
+    typeof context !== "string" ||
+    context.length > 50000 ||
+    messages.some(
+      (m) =>
+        !m ||
+        !["user", "assistant"].includes(m.role) ||
+        typeof m.content !== "string" ||
+        m.content.length > 6000,
+    )
+  )
+    return res
+      .status(400)
+      .json({ error: "Choose a supported model and send a shorter question." });
+  const model = MODEL_CATALOG.find((m) => m.id === modelId);
+  const { session } = sessions.read(req);
+  const apiKey =
+    session?.keys[model.provider] || process.env[PROVIDER_ENV[model.provider]];
+  if (!apiKey)
+    return res.status(503).json({
+      error: `${model.company} is not connected. Open AI settings to connect a key, or switch to local mode.`,
+    });
+  try {
+    const reply = await requestTutor({
+      modelId,
+      tutorId,
+      messages,
+      context,
+      topic,
+      apiKey,
+    });
+    res
+      .set("Cache-Control", "no-store")
+      .json({ reply, model: model.name, tutorId });
+  } catch (error) {
+    res.status(502).json({ error: error.message });
+  }
+});
+
+app.use("/api", (_req, res) =>
+  res.status(404).json({ error: "API route not found." }),
+);
+app.use((error, _req, res, _next) =>
+  res.status(error.status === 413 ? 413 : 400).json({
+    error:
+      error.status === 413
+        ? "That request is too large. Try a shorter question."
+        : "We could not read that request.",
+  }),
+);
+
+export default app;

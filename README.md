@@ -51,7 +51,7 @@ No provider credentials are bundled. The app clearly distinguishes **local study
 4. Choose **Connect securely**. A small real provider request checks connectivity and model access. Provider usage charges may apply.
 5. Select a ready model and start a lesson.
 
-Keys are sent to the same-origin backend, held in **server memory for up to four hours**, and associated with a random **HttpOnly, SameSite=Strict cookie** (Secure under HTTPS). They are **not** stored in localStorage, service-worker caches, chat history, files, logs, or the model prompt. The password field clears after successful verification. Disconnecting clears session keys; a server restart also clears them. Full-tab connection avoids third-party cookie restrictions in embedded previews.
+Keys are sent to the same-origin backend and expire after **four hours**. Local single-node mode keeps keys in server memory with a random HttpOnly cookie; a restart clears them. On Vercel, keys are protected inside an **AES-256-GCM encrypted, authenticated HttpOnly, SameSite=Strict, Secure cookie**, using a server-only encryption secret shared by instances. Plaintext keys are never stored in localStorage, service-worker caches, chat history, files, logs, or the model prompt. The password field clears after verification. Disconnect deletes this browser’s cookie; a copied encrypted cookie remains valid until expiry (revoke the provider key if compromised). Full-tab connection avoids third-party cookie restrictions in embedded previews.
 
 ### Option B — server-managed keys
 
@@ -111,7 +111,7 @@ Limits: **8 MB** per upload, **100 PDF pages**, **180,000 extracted characters**
 
 ### Public deployment precautions
 
-The backend validates model IDs and payloads, limits context size, requires a custom client header for session-key mutations, applies same-site cookies and per-IP request limits, caps session count/lifetime, and times out upstream calls. **Before a public multi-user deployment, add authentication, durable/distributed rate limits, provider spend budgets, HTTPS enforcement at the proxy, and an appropriate privacy policy.** In-memory keys/rate limits are for a single-node personal workspace, not a horizontally scaled multi-tenant service. Browser speech can involve the browser vendor’s remote services. AI questions share conversation and selected study excerpts with the chosen provider.
+The backend validates model IDs and payloads, limits context size, requires a custom client header for session-key mutations, applies same-site cookies and per-IP request limits, caps session count/lifetime, and times out upstream calls. **Before a public multi-user deployment, add authentication, durable/distributed rate limits, provider spend budgets, HTTPS enforcement at the proxy, and an appropriate privacy policy.** Local in-memory sessions are for a single-node workspace; Vercel uses encrypted-cookie sessions across instances. Request limits remain best-effort and instance-local, not distributed abuse protection. This deployment does not include shared provider keys, accounts, or public access to a paid AI quota. Browser speech can involve the browser vendor’s remote services. AI questions share conversation and selected study excerpts with the chosen provider.
 
 ## Tests
 
@@ -149,8 +149,22 @@ src/ai-models.js        Shared model allowlist
 src/study.js            Lessons, syllabus parser, source retrieval
 src/upgrade.css         Personality studio visual design
 ai.mjs                  Native server-side AI provider adapters
-server.mjs              Express API, session keys, static/dev frontend
+app.mjs                 Shared Express API
+server.mjs              Local static/dev frontend and listener
+api/index.js            Vercel serverless API entry
+session-store.mjs       Memory/encrypted-cookie session storage
+vercel.json             Vercel build, API rewrites, PWA headers
 pwa-build.mjs           Versioned offline service worker build plugin
 public/                 Manifest, app icons, favicon
 tests/                  Unit and browser tests with small fixtures
 ```
+
+## Deploy on Vercel
+
+Use the existing project, the Vite preset, `npm ci`, `npm run build`, output `dist`, and Node.js 22. `vercel.json` serves the frontend as static assets and forwards `/api/*` to the exported Express app; there is no long-running listener in the function. The API function has a 60-second limit; provider calls time out earlier.
+
+Set **SESSION_ENCRYPTION_KEY** as a sensitive server-only environment variable for production (and preview if used). Generate a fresh 32-byte base64url value with `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`. Never prefix it with `VITE_` or commit it. All instances must use the same value; rotating it invalidates all session cookies. Vercel connections fail closed if the secret is missing. No database is required.
+
+Provider keys are optional: users can connect their own keys through AI settings. Leave server-managed provider variables unset on a public personal deployment unless you intentionally provide paid access and have authentication, distributed limits, and spending controls. Local studying and uploads work without an AI key.
+
+After deploying, check `/`, `/api/status` (JSON with `sessionStorage: "encrypted-cookie"`), `/sw.js`, and `/manifest.webmanifest`. Make sure Vercel Deployment Protection permits access to the intended production URL. Browser uploads and progress remain local to the device; deploying does not sync them.

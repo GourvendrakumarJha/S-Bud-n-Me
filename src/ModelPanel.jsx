@@ -229,9 +229,10 @@ export default function ModelPanel({
         </button>
         <p className="model-privacy">
           <ShieldCheck size={14} />
-          Keys are held in server memory for up to 4 hours and cleared on
-          restart. Chat context is shared with your chosen AI provider only when
-          you ask a question.
+          Keys expire after 4 hours and are protected in server memory or an
+          encrypted HttpOnly session cookie, depending on the host. Disconnect
+          removes this browser’s cookie. Chat context is shared with your chosen
+          AI provider only when you ask a question.
         </p>
         {models.some((m) => m.sessionKey) && (
           <button
