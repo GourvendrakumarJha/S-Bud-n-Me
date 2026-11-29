@@ -64,3 +64,52 @@ test('custom credentials and config survive encrypted serverless sessions', () =
   assert.equal(session.custom.baseUrl, 'https://api.provider.com/v1');
   assert.ok(!cookie.includes(options.apiKey));
 });
+
+test('custom format and authentication choices are validated and remain backward compatible', () => {
+  assert.equal(validateCustomProvider(custom).format, undefined);
+  for (const format of ['openai', 'anthropic', 'gemini']) {
+    for (const authType of ['api-key', 'bearer-token']) {
+      const normalized = validateCustomProvider({ ...custom, format, authType });
+      assert.equal(normalized.format, format);
+      assert.equal(normalized.authType, authType);
+    }
+  }
+  for (const format of ['unknown', {}, '__proto__']) assert.throws(() => validateCustomProvider({ ...custom, format }));
+  assert.throws(() => validateCustomProvider({ ...custom, authType: 'basic' }));
+});
+
+for (const format of ['anthropic', 'gemini']) {
+  for (const authType of ['api-key', 'bearer-token']) {
+    test(`custom ${format} uses its own request and response schema with ${authType}`, async () => {
+      const reply = await requestTutor({ ...options, custom: { ...custom, format, authType }, fetchImpl: async (url, init) => {
+        const body = JSON.parse(init.body);
+        assert.ok(!init.body.includes(options.apiKey));
+        if (authType === 'bearer-token') {
+          assert.equal(init.headers.Authorization, `Bearer ${options.apiKey}`);
+          assert.equal(init.headers['x-api-key'], undefined);
+          assert.equal(init.headers['x-goog-api-key'], undefined);
+        } else {
+          assert.equal(init.headers.Authorization, undefined);
+          assert.equal(init.headers[format === 'anthropic' ? 'x-api-key' : 'x-goog-api-key'], options.apiKey);
+        }
+        assert.equal(init.redirect, 'error');
+        if (format === 'anthropic') {
+          assert.equal(url, 'https://api.provider.com/v1/messages');
+          assert.equal(body.model, custom.model);
+          assert.equal(body.max_tokens, 1200);
+          assert.match(body.system, /Blaze/);
+          assert.equal(init.headers['anthropic-version'], '2023-06-01');
+          return { ok: true, json: async () => ({ content: [{ type: 'text', text: 'Messages answer' }] }) };
+        }
+        assert.equal(url, 'https://api.provider.com/v1/models/org%2Fmodel-1%3Afree:generateContent');
+        assert.match(body.systemInstruction.parts[0].text, /Blaze/);
+        assert.equal(body.contents[0].role, 'user');
+        assert.equal(body.generationConfig.maxOutputTokens, 1200);
+        assert.equal(body.generationConfig.thinkingConfig, undefined);
+        assert.equal(body.messages, undefined);
+        return { ok: true, json: async () => ({ candidates: [{ content: { parts: [{ thought: true, text: 'hidden' }, { text: 'GenerateContent answer' }] } }] }) };
+      } });
+      assert.equal(reply, format === 'anthropic' ? 'Messages answer' : 'GenerateContent answer');
+    });
+  }
+}

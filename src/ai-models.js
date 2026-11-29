@@ -40,9 +40,14 @@ export const MODEL_CATALOG = [
     color: "#6b8bd8",
   },
   {
+    id: "nvidia-llama", provider: "nvidia", model: "meta/llama-3.3-70b-instruct",
+    name: "Llama 3.3 70B", company: "NVIDIA",
+    note: "Hosted on NVIDIA API Catalog", mark: "◈", color: "#76b900",
+  },
+  {
     id: "custom", provider: "custom", model: "custom",
     name: "Custom model", company: "Custom provider",
-    note: "Your OpenAI-compatible API", mark: "◇", color: "#7248c8",
+    note: "Choose your API format", mark: "◇", color: "#7248c8",
   },
 ];
 export function getModel(id) {

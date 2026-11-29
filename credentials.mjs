@@ -1,8 +1,8 @@
-const NATIVE_PROVIDERS = ['openai', 'anthropic', 'google'];
+const NATIVE_PROVIDERS = ['openai', 'anthropic', 'google', 'nvidia'];
 export const CUSTOM_CREDENTIAL_LIMIT = 2000;
 
-// Authentication type changes the input UX, not the provider protocol: custom
-// Chat Completions credentials always use a single Authorization: Bearer header.
+// Normalize credentials without placing secrets in protocol configuration.
+// The selected custom adapter decides the API-key header; access tokens use Bearer.
 export function connectionCredential({ provider, authType = 'api-key', apiKey, accessToken } = {}) {
   const custom = provider === 'custom';
   if ((!custom && !NATIVE_PROVIDERS.includes(provider)) || !['api-key', 'bearer-token'].includes(authType) || (!custom && authType !== 'api-key')) {

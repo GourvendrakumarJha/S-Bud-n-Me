@@ -57,14 +57,14 @@ app.post("/api/connections", async (req, res) => {
     return res
       .status(400)
       .json({ error: "Please connect from the app’s AI settings." });
-  const { provider, baseUrl, model: customModel } = req.body || {};
+  const { provider, baseUrl, model: customModel, format, authType } = req.body || {};
   let credential;
   try { credential = connectionCredential(req.body || {}); }
   catch (error) { return res.status(400).json({ error: error.message }); }
   if (!sessions.available) return res.status(503).json({ error: "Configure SESSION_ENCRYPTION_KEY on this server to enable secure session keys, or use server-managed provider keys." });
   let custom;
   if (provider === "custom") {
-    try { custom = validateCustomProvider({ baseUrl, model: customModel }); }
+    try { custom = validateCustomProvider({ baseUrl, model: customModel, format, authType }); }
     catch (error) { return res.status(400).json({ error: error.message }); }
   }
   try {

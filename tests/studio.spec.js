@@ -236,7 +236,7 @@ test("character and model APIs validate input and expose no secrets", async ({
   const status = await request.get("/api/status");
   expect(status.ok()).toBe(true);
   const data = await status.json();
-  expect(data.models).toHaveLength(5);
+  expect(data.models).toHaveLength(6);
   expect(JSON.stringify(data)).not.toMatch(/sk-|apiKey/);
   const invalid = await request.post("/api/connections", {
     headers: { "x-sbud-client": "web" },
@@ -350,7 +350,7 @@ test("custom provider connects, selects the exact model, chats and disconnects",
   await key.fill('fake-custom-test-key');
   await page.getByRole('button', { name: 'Connect securely' }).click();
   await expect(page.locator('.model-option.selected')).toContainText('org/my-model');
-  expect(submitted).toEqual({ provider: 'custom', apiKey: 'fake-custom-test-key', baseUrl: 'https://api.other-provider.com/v1', model: 'org/my-model' });
+  expect(submitted).toEqual({ provider: 'custom', apiKey: 'fake-custom-test-key', baseUrl: 'https://api.other-provider.com/v1', model: 'org/my-model', format: 'openai' });
   await expect(key).toHaveValue('');
   expect(await page.evaluate(() => JSON.stringify({ ...localStorage }))).not.toContain('fake-custom-test-key');
   await page.getByRole('button', { name: 'Back to my study space' }).click();
@@ -388,7 +388,7 @@ test('custom access token option clears credentials, connects and never persists
   await page.getByRole('button', { name: 'Hide access token', exact: true }).click();
   await page.getByRole('button', { name: 'Connect securely' }).click();
   await expect(page.locator('.model-option.selected')).toContainText('Custom model');
-  expect(submitted).toEqual({ provider: 'custom', authType: 'bearer-token', accessToken: 'Bearer fake.access.token', baseUrl: 'https://api.provider.com/v1', model: 'org/my-model' });
+  expect(submitted).toEqual({ provider: 'custom', authType: 'bearer-token', accessToken: 'Bearer fake.access.token', baseUrl: 'https://api.provider.com/v1', model: 'org/my-model', format: 'openai' });
   await expect(token).toHaveValue('');
   expect(await page.evaluate(() => JSON.stringify({ local: { ...localStorage }, session: { ...sessionStorage } }))).not.toContain('fake.access.token');
   await token.fill('another.fake.token');
@@ -397,3 +397,49 @@ test('custom access token option clears credentials, connects and never persists
   await expect(page.locator('#ai-key')).toHaveValue('');
   await expect(page.locator('#ai-key')).toHaveAttribute('type', 'password');
 });
+
+test('NVIDIA is a first-class provider, verifies its key and selects the hosted model', async ({ page }) => {
+  let submitted;
+  await page.route('**/api/status', r => r.fulfill({ json: { aiAvailable: false, models: MODEL_CATALOG.map(m => ({ ...m, available: false })) } }));
+  await page.route('**/api/connections', async r => {
+    submitted = r.request().postDataJSON();
+    await r.fulfill({ json: { aiAvailable: true, models: MODEL_CATALOG.map(m => ({ ...m, available: m.provider === 'nvidia', sessionKey: m.provider === 'nvidia' })) } });
+  });
+  await page.goto('/#ai');
+  await page.getByRole('button', { name: /Llama 3\.3 70B/ }).click();
+  await expect(page.getByLabel('AI provider', { exact: true })).toHaveValue('nvidia');
+  await expect(page.getByLabel('API base URL', { exact: true })).toHaveCount(0);
+  const key = page.locator('#ai-key');
+  await key.fill('fake-nvidia-ui-key');
+  await page.getByRole('button', { name: 'Connect securely' }).click();
+  await expect(page.locator('.model-option.selected')).toContainText('Llama 3.3 70B');
+  expect(submitted).toEqual({ provider: 'nvidia', apiKey: 'fake-nvidia-ui-key' });
+  await expect(key).toHaveValue('');
+  expect(await page.evaluate(() => JSON.stringify({ ...localStorage }))).not.toContain('fake-nvidia-ui-key');
+});
+
+for (const format of ['anthropic', 'gemini']) {
+  test(`custom ${format} format is selectable and sent with the connection`, async ({ page }) => {
+    let submitted;
+    await page.route('**/api/status', r => r.fulfill({ json: { aiAvailable: false, models: MODEL_CATALOG.map(m => ({ ...m, available: false })) } }));
+    await page.route('**/api/connections', async r => {
+      submitted = r.request().postDataJSON();
+      await r.fulfill({ json: { aiAvailable: true, models: MODEL_CATALOG.map(m => ({ ...m, available: m.id === 'custom', sessionKey: m.id === 'custom' })) } });
+    });
+    await page.goto('/#ai');
+    await page.getByLabel('AI provider', { exact: true }).selectOption('custom');
+    await page.getByLabel('API base URL', { exact: true }).fill('https://api.provider.com/v1');
+    await page.getByLabel('Model ID', { exact: true }).fill('test-model');
+    await page.locator('#ai-key').fill('fake-key-for-previous-format');
+    await page.getByRole('button', { name: 'Show API key', exact: true }).click();
+    await page.getByLabel('API format', { exact: true }).selectOption(format);
+    await expect(page.locator('#ai-key')).toHaveValue('');
+    await expect(page.locator('#ai-key')).toHaveAttribute('type', 'password');
+    await expect(page.getByRole('button', { name: 'Connect securely' })).toBeDisabled();
+    await page.locator('#ai-key').fill('fake-non-openai-api-key');
+    await page.getByRole('button', { name: 'Connect securely' }).click();
+    await expect(page.locator('.model-option.selected')).toContainText('Custom model');
+    expect(submitted).toEqual({ provider: 'custom', format, baseUrl: 'https://api.provider.com/v1', model: 'test-model', apiKey: 'fake-non-openai-api-key' });
+    await expect(page.locator('#ai-key')).toHaveValue('');
+  });
+}

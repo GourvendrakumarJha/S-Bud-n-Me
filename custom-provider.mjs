@@ -13,6 +13,8 @@ export function validateCustomProvider(config) {
   if (!config || typeof config.baseUrl !== 'string' || config.baseUrl.length > 300 || typeof config.model !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9._:/@+-]{0,159}$/.test(config.model.trim())) {
     throw new Error('Enter an HTTPS API base URL and a valid model ID (up to 160 characters).');
   }
+  if (config.format !== undefined && !['openai', 'anthropic', 'gemini'].includes(config.format)) throw new Error('Choose Chat Completions, Anthropic Messages, or Gemini GenerateContent as the API format.');
+  if (config.authType !== undefined && !['api-key', 'bearer-token'].includes(config.authType)) throw new Error('Choose API key or Access / Bearer token authentication.');
   let url;
   try { url = new URL(config.baseUrl.trim()); } catch { throw new Error('Enter a valid HTTPS API base URL.'); }
   const host = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
@@ -21,7 +23,11 @@ export function validateCustomProvider(config) {
   }
   url.pathname = url.pathname.replace(/\/+$/, '');
   if (url.pathname.endsWith('/chat/completions')) throw new Error('Enter the API base URL, not the full /chat/completions endpoint.');
-  return { baseUrl: url.toString().replace(/\/$/, ''), model: config.model.trim() };
+  if (url.pathname.endsWith('/messages') || url.pathname.endsWith(':generateContent')) throw new Error('Enter the API base URL, not the full messages or generateContent endpoint.');
+  return { baseUrl: url.toString().replace(/\/$/, ''), model: config.model.trim(),
+    ...(config.format !== undefined ? { format: config.format } : {}),
+    ...(config.authType !== undefined ? { authType: config.authType } : {}) };
+
 }
 
 // Resolve at socket connection time and pin the validated result to that socket.

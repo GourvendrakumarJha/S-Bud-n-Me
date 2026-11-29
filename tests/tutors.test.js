@@ -199,9 +199,21 @@ test("provider errors are useful and never leak response bodies or credentials",
   );
 });
 test("catalog covers native and custom providers with distinct model choices", () => {
-  assert.equal(new Set(MODEL_CATALOG.map((m) => m.provider)).size, 4);
+  assert.equal(new Set(MODEL_CATALOG.map((m) => m.provider)).size, 5);
   assert.equal(
     new Set(MODEL_CATALOG.map((m) => m.id)).size,
     MODEL_CATALOG.length,
   );
+});
+
+test('NVIDIA uses the NVIDIA endpoint, selected hosted model, and server-side Bearer key', async () => {
+  const reply = await requestTutor({ ...options, modelId: 'nvidia-llama', fetchImpl: mockProvider({ choices: [{ message: { content: 'NVIDIA answer.' } }] }, (url, init) => {
+    assert.equal(url, 'https://integrate.api.nvidia.com/v1/chat/completions');
+    assert.equal(init.headers.Authorization, `Bearer ${options.apiKey}`);
+    const body = JSON.parse(init.body);
+    assert.equal(body.model, 'meta/llama-3.3-70b-instruct');
+    assert.match(body.messages[0].content, /Blaze/);
+    assert.ok(!init.body.includes(options.apiKey));
+  }) });
+  assert.equal(reply, 'NVIDIA answer.');
 });

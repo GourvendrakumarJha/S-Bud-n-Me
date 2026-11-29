@@ -2,7 +2,7 @@
 
 Four personalities. Your syllabus. A study companion that makes it click.
 
-A responsive, installable study app with original character artwork, real-time **Three.js 3D tutors**, browser speech, syllabus uploads, and server-side integrations for **OpenAI, Anthropic Claude, Google Gemini, and custom OpenAI-compatible providers**.
+A responsive, installable study app with original character artwork, real-time **Three.js 3D tutors**, browser speech, syllabus uploads, and server-side integrations for **OpenAI, Anthropic Claude, Google Gemini, NVIDIA, and custom providers in multiple API formats**.
 
 ## Run it
 
@@ -53,18 +53,27 @@ No provider credentials are bundled. The app clearly distinguishes **local study
 
 Keys are sent to the same-origin backend and expire after **four hours**. Local single-node mode keeps keys in server memory with a random HttpOnly cookie; a restart clears them. On Vercel, keys are protected inside an **AES-256-GCM encrypted, authenticated HttpOnly, SameSite=Strict, Secure cookie**, using a server-only encryption secret shared by instances. Plaintext keys are never stored in localStorage, service-worker caches, chat history, files, logs, or the model prompt. The password field clears after verification. Disconnect deletes this browser’s cookie; a copied encrypted cookie remains valid until expiry (revoke the provider key if compromised). Full-tab connection avoids third-party cookie restrictions in embedded previews.
 
-### Custom providers — OpenAI-compatible APIs
+### Custom providers — choose the API format
 
-In **AI settings**, choose **Custom · OpenAI-compatible**, then enter:
+In **AI settings**, choose **Custom API**, then enter:
 
-1. **API base URL:** the provider’s HTTPS API root (often ending in `/v1`). Do not include `/chat/completions`—the app appends it.
-2. **Model ID:** the exact identifier from that provider’s documentation, including any organization prefix or suffix.
-3. **Authentication type:** choose **API key** or **Access / Bearer token**.
-4. **API key or access token:** paste this last, then select **Connect securely**. Changing the endpoint or authentication type clears and re-masks the credential to avoid sending it to the wrong service.
+1. **API format:** select Chat Completions, Anthropic Messages, or Gemini GenerateContent. A custom provider does **not** have to use the OpenAI format.
+2. **API base URL:** the provider’s HTTPS API root (usually `/v1` for Chat Completions/Messages, `/v1beta` for Gemini). Do not include the full generation endpoint; the app appends it.
+3. **Model ID:** the exact identifier from that provider’s documentation, including any organization prefix or suffix.
+4. **Authentication type:** choose **API key** or **Access / Bearer token**.
+5. **API key or access token:** paste this last, then select **Connect securely**. Changing the endpoint or authentication type clears and re-masks the credential to avoid sending it to the wrong service.
 
-For access tokens, paste the raw token or `Bearer <token>`; the server normalizes it to exactly one `Authorization: Bearer` header. Use a provider-issued API access token, not a browser session cookie. Custom credentials support up to 2,000 characters (including long JWT-style tokens); the encrypted session cookie also has an overall capacity limit. If combining credentials exceeds that capacity, disconnect existing sessions and reconnect this provider alone. Tokens are never placed in localStorage, prompts, or status responses. The app does not request refresh tokens or perform OAuth sign-in/automatic refresh: if the provider expires or revokes your access token before the app’s four-hour session expires, reconnect with a valid token.
+For access tokens, paste the raw token or `Bearer <token>`; the server normalizes it to exactly one `Authorization: Bearer` header for all three formats. Use a provider-issued API access token, not a browser session cookie. Custom credentials support up to 2,000 characters (including long JWT-style tokens); the encrypted session cookie also has an overall capacity limit. If combining credentials exceeds that capacity, disconnect existing sessions and reconnect this provider alone. Tokens are never placed in localStorage, prompts, or status responses. The app does not request refresh tokens or perform OAuth sign-in/automatic refresh: if the provider expires or revokes your access token before the app’s four-hour session expires, reconnect with a valid token.
 
-This supports non-streaming **OpenAI-compatible Chat Completions** with `Authorization: Bearer` authentication, a system message, `temperature`, and `max_tokens`. It does not support arbitrary API protocols, custom headers, OAuth flows, or a Responses-only endpoint. One custom endpoint/model can be connected per browser session; reconnect to replace it. Native providers can remain connected alongside it. The chosen custom model name appears in the model selector and study session.
+Supported non-streaming API formats:
+
+| Format | Appended endpoint | API-key header | Request / response shape |
+| --- | --- | --- | --- |
+| Chat Completions | `/chat/completions` | `Authorization: Bearer` | `messages` → `choices[0].message.content` |
+| Anthropic Messages | `/messages` | `x-api-key` plus `anthropic-version: 2023-06-01` | separate `system` and `messages` → text blocks in `content` |
+| Gemini GenerateContent | `/models/{model}:generateContent` | `x-goog-api-key` | `systemInstruction` and `contents` → candidate text parts |
+
+Access-token mode uses `Authorization: Bearer` instead of either API-key header. The selected format controls both request serialization and response parsing; it is stored with the verified session and cannot be overridden by chat request bodies. Old custom sessions without a format continue to use Chat Completions. Changing format clears and re-masks the credential. Other proprietary JSON schemas, arbitrary authentication headers, OAuth flows, streaming-only APIs, and Responses-only endpoints still need a dedicated adapter. One custom endpoint/model can be connected per browser session; reconnect to replace it. Native providers can remain connected alongside it. The chosen custom model name appears in the model selector and study session.
 
 Your API key and selected study context are sent to the endpoint you enter: **only use a provider you trust**. Custom credentials and endpoint/model configuration use the same four-hour protected session as native keys, never localStorage. Disconnect removes all session connections. Provider pricing, model access, daily quotas, and rate limits still apply; this feature does not grant free or unlimited tokens.
 
@@ -74,7 +83,7 @@ For public-host safety, only public HTTPS endpoints on port 443 are supported, w
 
 ```sh
 cp .env.example .env
-# Set any of OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY locally.
+# Set any of OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY, NVIDIA_API_KEY locally.
 npm run dev
 ```
 
@@ -85,11 +94,12 @@ Server-configured providers appear as ready models. Session keys take precedence
 - **OpenAI:** GPT-4.1 mini and GPT-4o, via Chat Completions.
 - **Anthropic:** Claude Sonnet 4.5, via the native Messages API.
 - **Google:** Gemini 2.5 Flash, via `generateContent`.
-- **Custom:** your session-configured model and public HTTPS base URL, via OpenAI-compatible Chat Completions.
+- **NVIDIA:** Llama 3.3 70B (`meta/llama-3.3-70b-instruct`) at `https://integrate.api.nvidia.com/v1/chat/completions`. Select **NVIDIA** and paste an NVIDIA API Catalog key; no custom endpoint setup is needed. Optional server-managed key: `NVIDIA_API_KEY`. Availability and quota depend on the NVIDIA account.
+- **Custom:** your session-configured model and public HTTPS base URL, using the selected Chat Completions, Anthropic Messages, or Gemini GenerateContent format.
 
 The native allowlist and custom slot live in `src/ai-models.js`; custom model IDs are validated and bound to the verified session, not taken from individual chat requests. Model availability depends on the provider/account and may change over time. Choosing a different model really changes the upstream model identifier. Provider adapters normalize response text, use timeouts, and report authorization, credit/rate-limit, empty-response, and network failures without exposing upstream bodies or credentials.
 
-**Network requirement:** the host must allow outbound requests to `api.openai.com`, `api.anthropic.com`, and/or `generativelanguage.googleapis.com`, plus any selected custom provider host. This Arena sandbox restricts outbound access to those hosts, and no real provider key was supplied, so paid/live-provider responses have not been verified here. Native request/response formats and selection are covered with mocked adapter and browser tests. No model is falsely shown as connected when setup fails. Deploy to a host with provider network access for live tutoring.
+**Network requirement:** the host must allow outbound requests to `api.openai.com`, `api.anthropic.com`, `generativelanguage.googleapis.com`, and/or `integrate.api.nvidia.com`, plus any selected custom provider host. This Arena sandbox restricts outbound access to those hosts, and no real provider key was supplied, so paid/live-provider responses have not been verified here. Native request/response formats and selection are covered with mocked adapter and browser tests. No model is falsely shown as connected when setup fails. Deploy to a host with provider network access for live tutoring.
 
 ## Install on a phone or desktop
 

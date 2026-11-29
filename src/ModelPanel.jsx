@@ -28,6 +28,7 @@ export default function ModelPanel({
   const [authType, setAuthType] = useState("api-key");
   const usingToken = provider === "custom" && authType === "bearer-token";
   const credentialName = usingToken ? "access token" : "API key";
+  const [format, setFormat] = useState("openai");
   const [baseUrl, setBaseUrl] = useState("");
   const [customModel, setCustomModel] = useState("");
   const [show, setShow] = useState(false);
@@ -55,7 +56,7 @@ export default function ModelPanel({
       const response = await fetch("/api/connections", {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-sbud-client": "web" },
-        body: JSON.stringify({ provider, ...(usingToken ? { authType: "bearer-token", accessToken: key } : { apiKey: key }), ...(provider === "custom" ? { baseUrl, model: customModel } : {}) }),
+        body: JSON.stringify({ provider, ...(usingToken ? { authType: "bearer-token", accessToken: key } : { apiKey: key }), ...(provider === "custom" ? { baseUrl, model: customModel, format } : {}) }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Connection failed.");
@@ -193,10 +194,20 @@ export default function ModelPanel({
           <option value="openai">OpenAI</option>
           <option value="anthropic">Anthropic</option>
           <option value="google">Google Gemini</option>
-          <option value="custom">Custom · OpenAI-compatible</option>
+          <option value="nvidia">NVIDIA</option>
+          <option value="custom">Custom API</option>
         </select>
+        {provider === "nvidia" && <p>NVIDIA API Catalog · Llama 3.3 70B. Paste your NVIDIA API key.
+          Requests use NVIDIA’s hosted endpoint; your NVIDIA account’s quota and model access apply.</p>}
         {provider === "custom" && (
           <>
+            <label htmlFor="ai-format">API format</label>
+            <select id="ai-format" value={format} disabled={busy || !safeToConnect}
+              onChange={(e) => { setFormat(e.target.value); setKey(""); setShow(false); setError(""); }}>
+              <option value="openai">Chat Completions</option>
+              <option value="anthropic">Anthropic Messages</option>
+              <option value="gemini">Gemini GenerateContent</option>
+            </select>
             <label htmlFor="ai-base-url">API base URL</label>
             <input id="ai-base-url" type="url" value={baseUrl}
               onChange={(e) => { setBaseUrl(e.target.value); setKey(""); setShow(false); }}
@@ -207,8 +218,12 @@ export default function ModelPanel({
               onChange={(e) => setCustomModel(e.target.value)}
               placeholder="Exact model ID from your provider" maxLength={160}
               autoComplete="off" spellCheck={false} disabled={busy || !safeToConnect} />
-            <p>Supports OpenAI-compatible Chat Completions with API keys or access tokens sent as Bearer authentication.
-              Enter the base URL (often ending in /v1), not /chat/completions.
+            <p>Choose the request/response format used by your provider—not necessarily OpenAI.
+              {format === "openai" ? " Chat Completions appends /chat/completions and uses Bearer authentication."
+                : format === "anthropic" ? " Messages appends /messages and sends API keys in x-api-key."
+                  : " GenerateContent appends /models/{model}:generateContent and sends API keys in x-goog-api-key."}
+              {" "}Access tokens use Authorization: Bearer for all formats. Enter the API base URL,
+              usually ending in /v1 (Chat Completions or Messages) or /v1beta (Gemini).
               Only public HTTPS endpoints on port 443 are allowed—not localhost.
               Your key and selected study excerpts go to this provider. Only use an endpoint you trust.
               Changing the URL clears the credential; paste it last.</p>
@@ -282,7 +297,7 @@ export default function ModelPanel({
       <div className="model-server-note">
         <strong>Prefer server-managed keys?</strong>
         <p>
-          Set OPENAI_API_KEY, ANTHROPIC_API_KEY, or GEMINI_API_KEY in the
+          Set OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY, or NVIDIA_API_KEY in the
           server’s environment and restart. Keys are never bundled with the app.
           Your host must allow connections to the selected provider.
         </p>

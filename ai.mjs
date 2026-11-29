@@ -6,6 +6,7 @@ export const PROVIDER_ENV = {
   openai: "OPENAI_API_KEY",
   anthropic: "ANTHROPIC_API_KEY",
   google: "GEMINI_API_KEY",
+  nvidia: "NVIDIA_API_KEY",
 };
 export { MODEL_CATALOG };
 
@@ -29,13 +30,14 @@ export async function requestTutor({
   const selected = { ...getModel(modelId) };
   const customConfig = selected.provider === "custom" ? validateCustomProvider(custom) : null;
   if (customConfig) selected.model = customConfig.model;
+  const format = customConfig?.format || (selected.provider === "anthropic" ? "anthropic" : selected.provider === "google" ? "gemini" : "openai");
   const send = fetchImpl || (customConfig ? customProviderFetch : fetch);
   const outputLimit = Math.max(16, Math.min(1200, maxTokens));
   const system = buildSystemPrompt({ tutorId, topic, context });
   const headers = { "Content-Type": "application/json" };
   let url, body;
-  if (selected.provider === "anthropic") {
-    url = "https://api.anthropic.com/v1/messages";
+  if (format === "anthropic") {
+    url = customConfig ? `${customConfig.baseUrl}/messages` : "https://api.anthropic.com/v1/messages";
     Object.assign(headers, {
       "x-api-key": apiKey,
       "anthropic-version": "2023-06-01",
@@ -51,8 +53,8 @@ export async function requestTutor({
           ? [{ role: "user", content: "Say hello." }]
           : messages.slice(firstUser),
     };
-  } else if (selected.provider === "google") {
-    url = `https://generativelanguage.googleapis.com/v1beta/models/${selected.model}:generateContent`;
+  } else if (format === "gemini") {
+    url = customConfig ? `${customConfig.baseUrl}/models/${encodeURIComponent(selected.model)}:generateContent` : `https://generativelanguage.googleapis.com/v1beta/models/${selected.model}:generateContent`;
     headers["x-goog-api-key"] = apiKey;
     body = {
       systemInstruction: { parts: [{ text: system }] },
@@ -63,11 +65,11 @@ export async function requestTutor({
       generationConfig: {
         temperature: 0.65,
         maxOutputTokens: outputLimit,
-        thinkingConfig: { thinkingBudget: 0 },
+        ...(!customConfig ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
       },
     };
   } else {
-    url = customConfig ? `${customConfig.baseUrl}/chat/completions` : "https://api.openai.com/v1/chat/completions";
+    url = customConfig ? `${customConfig.baseUrl}/chat/completions` : selected.provider === "nvidia" ? "https://integrate.api.nvidia.com/v1/chat/completions" : "https://api.openai.com/v1/chat/completions";
     headers.Authorization = `Bearer ${apiKey}`;
     body = {
       model: selected.model,
@@ -75,6 +77,11 @@ export async function requestTutor({
       max_tokens: outputLimit,
       messages: [{ role: "system", content: system }, ...messages],
     };
+  }
+  if (customConfig?.authType === "bearer-token") {
+    delete headers["x-api-key"];
+    delete headers["x-goog-api-key"];
+    headers.Authorization = `Bearer ${apiKey}`;
   }
   let response;
   try {
@@ -110,18 +117,12 @@ export async function requestTutor({
   let data;
   try { data = await response.json(); }
   catch { throw new Error("The provider returned an unreadable response. Check the API base URL and model ID."); }
-  const reply =
-    selected.provider === "anthropic"
-      ? data.content
-          ?.filter((c) => c.type === "text")
-          .map((c) => c.text)
-          .join("\n")
-      : selected.provider === "google"
-        ? data.candidates?.[0]?.content?.parts
-            ?.filter((p) => !p.thought)
-            .map((p) => p.text || "")
-            .join("\n")
-        : data?.choices?.[0]?.message?.content;
+  const parts = format === "anthropic" ? data?.content : data?.candidates?.[0]?.content?.parts;
+  const reply = format === "anthropic"
+    ? (Array.isArray(parts) ? parts.filter(p => p?.type === "text" && typeof p.text === "string").map(p => p.text).join("\n") : null)
+    : format === "gemini"
+      ? (Array.isArray(parts) ? parts.filter(p => p && !p.thought && typeof p.text === "string").map(p => p.text).join("\n") : null)
+      : data?.choices?.[0]?.message?.content;
   if (typeof reply !== "string" || !reply.trim())
     throw new Error(
       "The model returned no text. Please rephrase your question.",

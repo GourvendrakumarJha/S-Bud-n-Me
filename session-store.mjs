@@ -4,7 +4,7 @@ import { randomBytes, createCipheriv, createDecipheriv } from 'node:crypto';
 
 export const SESSION_AGE = 4 * 60 * 60 * 1000;
 const COOKIE = 'sbud_session';
-const PROVIDERS = ['openai', 'anthropic', 'google', 'custom'];
+const PROVIDERS = ['openai', 'anthropic', 'google', 'nvidia', 'custom'];
 
 // Serverless instances share no memory: authenticated encryption lets a session
 // survive cold starts without putting plaintext API keys in browser storage.
