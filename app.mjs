@@ -1,3 +1,7 @@
+import {
+  discoverProviderModels,
+  DISCOVERABLE_PROVIDERS,
+} from "./provider-discovery.mjs";
 import { createFreeModelDiscovery } from "./free-models.mjs";
 import {
   getModel,
@@ -29,6 +33,10 @@ function limit(req, res, kind, count) {
   const key = `${kind}:${req.ip}`;
   const usage = requests.get(key) || { start: now, count: 0 };
   if (usage.count >= count) {
+    res.set(
+      "Retry-After",
+      String(Math.max(1, Math.ceil((60000 - (now - usage.start)) / 1000))),
+    );
     res
       .status(429)
       .json({ error: "A little breather. Please try again in a minute." });
@@ -52,6 +60,12 @@ function status(req, suppliedSession) {
         /^[a-fA-F0-9]{32}$/.test(process.env.CLOUDFLARE_ACCOUNT_ID || "")),
     ),
     sessionKey: Boolean(session?.keys[model.provider]),
+    verifiedAt:
+      session?.verified?.[model.provider] &&
+      session.verified[model.provider].model ===
+        (model.provider === "custom" ? session.custom?.model : model.model)
+        ? session.verified[model.provider].at
+        : null,
   }));
   return {
     aiAvailable: models.some((m) => m.available),
@@ -59,6 +73,13 @@ function status(req, suppliedSession) {
     sessionExpires: session?.expires || null,
     sessionStorage: sessions.mode,
     remembered: session?.remember === true,
+    verified: Object.fromEntries(
+      Object.entries(session?.verified || {}).map(([provider, result]) => [
+        provider,
+        { model: result.model, at: result.at },
+      ]),
+    ),
+    discoveryProviders: DISCOVERABLE_PROVIDERS,
   };
 }
 app.get("/api/status", (req, res) => {
@@ -89,12 +110,10 @@ app.post("/api/connections", async (req, res) => {
       .status(400)
       .json({ error: "Choose a valid remember-connection setting." });
   if (remember === true && sessions.mode !== "encrypted-cookie")
-    return res
-      .status(400)
-      .json({
-        error:
-          "Persistent connections require server-side session encryption. Disable Remember for a temporary connection.",
-      });
+    return res.status(400).json({
+      error:
+        "Persistent connections require server-side session encryption. Disable Remember for a temporary connection.",
+    });
   let credential;
   try {
     credential = connectionCredential(req.body || {});
@@ -168,6 +187,10 @@ app.post("/api/connections", async (req, res) => {
         cloudflareAccountId:
           cloudflareAccountId || previous?.cloudflareAccountId,
         remember: remember ?? previous?.remember ?? false,
+        verified: {
+          ...previous?.verified,
+          [provider]: { model: custom?.model || model.model, at: Date.now() },
+        },
       },
     );
     res.json(status(req, session));
@@ -178,8 +201,129 @@ app.post("/api/connections", async (req, res) => {
 app.delete("/api/connections", (req, res) => {
   if (req.headers["x-sbud-client"] !== "web")
     return res.status(400).json({ error: "Use AI settings to disconnect." });
+  const provider = req.query.provider;
+  if (provider !== undefined) {
+    if (
+      typeof provider !== "string" ||
+      ![...Object.keys(PROVIDER_ENV), "custom"].includes(provider)
+    )
+      return res
+        .status(400)
+        .json({ error: "Choose a supported provider to disconnect." });
+    const previous = sessions.read(req).session;
+    if (previous) {
+      const keys = { ...previous.keys },
+        verified = { ...previous.verified };
+      delete keys[provider];
+      delete verified[provider];
+      if (Object.keys(keys).length) {
+        try {
+          const { session } = sessions.save(
+            req,
+            res,
+            keys,
+            provider === "custom" ? undefined : previous.custom,
+            {
+              remember: previous.remember === true,
+              cloudflareAccountId:
+                provider === "cloudflare"
+                  ? undefined
+                  : previous.cloudflareAccountId,
+              verified,
+            },
+          );
+          return res.json(status(req, session));
+        } catch (e) {
+          return res.status(400).json({ error: e.message });
+        }
+      }
+    }
+  }
   sessions.clear(req, res);
   res.json(status({ ...req, headers: { ...req.headers, cookie: "" } }));
+});
+// Discover with an entered credential before saving, or an existing connection.
+app.post("/api/models/discover", async (req, res) => {
+  if (req.headers["x-sbud-client"] !== "web")
+    return res
+      .status(400)
+      .json({ error: "Use AI settings to discover models." });
+  if (!limit(req, res, "account-models", 10)) return;
+  const { provider } = req.body || {};
+  if (!DISCOVERABLE_PROVIDERS.includes(provider))
+    return res
+      .status(400)
+      .json({
+        error:
+          "Account discovery is not supported for this provider. Use a preset or exact model ID.",
+      });
+  let apiKey;
+  try {
+    apiKey = req.body.apiKey
+      ? connectionCredential(req.body)
+      : sessions.read(req).session?.keys[provider] ||
+        process.env[PROVIDER_ENV[provider]];
+    res.json(await discoverProviderModels({ provider, apiKey }));
+  } catch (e) {
+    res.status(502).json({ error: e.message });
+  }
+});
+app.post("/api/models/test", async (req, res) => {
+  if (req.headers["x-sbud-client"] !== "web")
+    return res.status(400).json({ error: "Use AI settings to test models." });
+  if (!limit(req, res, "test-model", 8)) return;
+  const { modelId } = req.body || {};
+  if (!isSupportedModel(modelId))
+    return res.status(400).json({ error: "Choose a supported model." });
+  const model = getModel(modelId),
+    previous = sessions.read(req).session;
+  const apiKey =
+    previous?.keys[model.provider] || process.env[PROVIDER_ENV[model.provider]];
+  if (!apiKey)
+    return res
+      .status(503)
+      .json({ error: "Connect this provider before testing a model." });
+  const started = Date.now();
+  let result;
+  try {
+    const reply = await requestTutor({
+      modelId,
+      tutorId: "bud",
+      context: "Connection test only.",
+      messages: [{ role: "user", content: "Reply with a short hello." }],
+      apiKey,
+      custom: previous?.custom,
+      cloudflareAccountId:
+        previous?.cloudflareAccountId || process.env.CLOUDFLARE_ACCOUNT_ID,
+      onResult: (data) => {
+        result = data;
+      },
+    });
+    let session = previous;
+    if (previous?.keys[model.provider])
+      ({ session } = sessions.save(req, res, previous.keys, previous.custom, {
+        remember: previous.remember === true,
+        cloudflareAccountId: previous.cloudflareAccountId,
+        verified: {
+          ...previous.verified,
+          [model.provider]: {
+            model:
+              model.provider === "custom" ? previous.custom.model : model.model,
+            at: Date.now(),
+          },
+        },
+      }));
+    res.json({
+      ...status(req, session),
+      testedModelId: modelId,
+      testedAt: Date.now(),
+      latencyMs: Date.now() - started,
+      reply: reply.slice(0, 500),
+      usage: result?.usage || {},
+    });
+  } catch (e) {
+    res.status(502).json({ error: e.message, testedModelId: modelId });
+  }
 });
 app.post("/api/chat", async (req, res) => {
   if (!limit(req, res, "chat", 15)) return;
@@ -219,8 +363,19 @@ app.post("/api/chat", async (req, res) => {
     return res.status(503).json({
       error: `${model.company} is not connected. Open AI settings to connect a key, or switch to local mode.`,
     });
+  const controller = new AbortController();
+  const cancel = () => {
+    if (!res.writableEnded) controller.abort();
+  };
+  res.on("close", cancel);
+  const started = Date.now();
+  let result;
   try {
     const reply = await requestTutor({
+      signal: controller.signal,
+      onResult: (data) => {
+        result = data;
+      },
       modelId,
       tutorId,
       messages,
@@ -239,9 +394,15 @@ app.post("/api/chat", async (req, res) => {
           ? session.custom.model
           : model.name,
       tutorId,
+      latencyMs: Date.now() - started,
+      usage: result?.usage || {},
+      finishReason: result?.finishReason,
     });
   } catch (error) {
-    res.status(502).json({ error: error.message });
+    if (!controller.signal.aborted)
+      res.status(502).json({ error: error.message });
+  } finally {
+    res.off("close", cancel);
   }
 });
 

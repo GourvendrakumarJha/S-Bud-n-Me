@@ -70,7 +70,7 @@ test("free models are discoverable, filterable and connect with an exact free-on
   );
   expect(chat.modelId).toBe(dynamic.id);
   await page.reload();
-  await page.getByRole("button", { name: "Back to my study space" }).click();
+  // Closing the AI panel clears its deep link; reload returns to the dashboard.
   await page.getByRole("button", { name: "Let’s study together" }).click();
   await expect(page.locator(".session-model")).toContainText(
     "org/live-model:free",

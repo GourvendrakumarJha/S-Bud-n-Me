@@ -1,3 +1,4 @@
+import { chatIdentity, loadChat, saveChat } from "./chat-store.js";
 import { workspaceStorage } from "./workspace-store.js";
 import { parseTeachingContent, fileOnlyReply } from "./file-only.js";
 import React, { useState, useEffect, useRef, useMemo } from "react";
@@ -52,7 +53,7 @@ import Buddy, { SproutArt } from "./Buddy.jsx";
 import TutorsPage, { TutorCards, TutorShowcase } from "./TutorExperience.jsx";
 import TutorAvatar from "./TutorAvatar.jsx";
 import { getTutor, localTutorReply, tutorNarration } from "./tutors.js";
-import { MODEL_CATALOG, openRouterModel } from "./ai-models.js";
+import { MODEL_CATALOG, openRouterModel, nativeModel } from "./ai-models.js";
 import ModelPanel from "./ModelPanel.jsx";
 import InstallApp, { useInstall } from "./InstallApp.jsx";
 import {
@@ -251,6 +252,8 @@ function useSpeech() {
   };
 }
 
+const ChatContent = React.lazy(() => import("./ChatContent.jsx"));
+
 export default function App({ onAccount, onSave, onExport, saveState } = {}) {
   const [page, setPage] = useState("dashboard");
   const [syllabusDocument, setSyllabus] = useState(() =>
@@ -294,8 +297,11 @@ export default function App({ onAccount, onSave, onExport, saveState } = {}) {
         ...m,
         available: aiStatus.aiAvailable && m.provider === "openai",
       }));
-  const dynamicChoice = openRouterModel(modelChoice);
-  const routerConnection = baseModels.find((m) => m.provider === "openrouter");
+  const dynamicChoice =
+    openRouterModel(modelChoice) || nativeModel(modelChoice);
+  const routerConnection = baseModels.find(
+    (m) => m.provider === dynamicChoice?.provider,
+  );
   const availableModels =
     dynamicChoice && !baseModels.some((m) => m.id === modelChoice)
       ? [
@@ -309,7 +315,10 @@ export default function App({ onAccount, onSave, onExport, saveState } = {}) {
       : baseModels;
   const desiredModel =
     modelChoice === "auto"
-      ? availableModels.find((m) => m.available)?.id
+      ? (
+          availableModels.find((m) => m.available && m.verifiedAt) ||
+          availableModels.find((m) => m.available)
+        )?.id
       : modelChoice;
   const effectiveModel = availableModels.some(
     (m) => m.id === desiredModel && m.available,
@@ -357,6 +366,15 @@ export default function App({ onAccount, onSave, onExport, saveState } = {}) {
         setStatusChecked(true);
       })
       .catch(() => {});
+  const closeModels = () => {
+    setModal(null);
+    if (window.location.hash === "#ai")
+      window.history.replaceState(
+        null,
+        "",
+        window.location.pathname + window.location.search,
+      );
+  };
   const openModels = () => {
     refreshModels();
     setModal("models");
@@ -1190,7 +1208,7 @@ export default function App({ onAccount, onSave, onExport, saveState } = {}) {
                 <ChevronDown size={13} />
               </button>
               <span className="session-reset-note">
-                Switching tutors or models starts a fresh chat.
+                Each tutor, model and source keeps a separate saved chat.
               </span>
             </div>
           )}
@@ -1293,7 +1311,7 @@ export default function App({ onAccount, onSave, onExport, saveState } = {}) {
       {modal === "models" && (
         <Dialog
           title="Your AI studio"
-          onClose={() => setModal(null)}
+          onClose={closeModels}
           className="model-modal"
         >
           <ModelPanel
@@ -1301,7 +1319,7 @@ export default function App({ onAccount, onSave, onExport, saveState } = {}) {
             selectedModel={effectiveModel}
             onModel={chooseModel}
             onStatus={setAiStatus}
-            onClose={() => setModal(null)}
+            onClose={closeModels}
             notify={notify}
           />
         </Dialog>
@@ -1432,6 +1450,7 @@ export default function App({ onAccount, onSave, onExport, saveState } = {}) {
           onReset={() => {
             workspaceStorage.removeItem("sbud-syllabus");
             workspaceStorage.removeItem("sbud-progress");
+            workspaceStorage.removeItem("sbud-chats");
             workspaceStorage.removeItem("sbud-teaching-file");
             workspaceStorage.removeItem("sbud-file-only");
             setTeachingFile(null);
@@ -1780,12 +1799,32 @@ function StudyRoom({
   onQuiz,
   notify,
 }) {
-  const [messages, setMessages] = useState([
-    {
-      role: "assistant",
-      content: tutor.greeting(topic.title.toLowerCase()),
-    },
-  ]);
+  const historyId = chatIdentity({
+    tutorId: tutor.id,
+    modelId,
+    topicId: topic.id,
+    sourceOnly,
+    text: syllabus?.text || "starter",
+  });
+  const greeting = {
+    role: "assistant",
+    content: tutor.greeting(topic.title.toLowerCase()),
+  };
+  const [messages, setMessages] = useState(
+    () => loadChat(historyId) || [greeting],
+  );
+  const [chatError, setChatError] = useState("");
+  const [lastRequest, setLastRequest] = useState(null);
+  const [replyMeta, setReplyMeta] = useState(null);
+  useEffect(() => {
+    try {
+      saveChat(historyId, topic.title, messages);
+    } catch {
+      notify(
+        "Chat history could not be saved. Export your conversation before leaving.",
+      );
+    }
+  }, [messages, historyId]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [listening, setListening] = useState(false);
@@ -1808,7 +1847,7 @@ function StudyRoom({
     },
     [],
   );
-  const send = async (text = input) => {
+  const send = async (text = input, retry = false) => {
     if (!text.trim() || busy) return;
     if (requiresConnection) {
       onModels();
@@ -1818,21 +1857,35 @@ function StudyRoom({
       return;
     }
     const content = text.trim().slice(0, 4000);
-    const next = [...messages, { role: "user", content }];
+    const next =
+      retry && lastRequest
+        ? lastRequest
+        : [...messages, { role: "user", content }];
+    setLastRequest(next);
+    setChatError("");
+    setReplyMeta(null);
     setInput("");
     setMessages(next);
     setBusy(true);
+    const controller = new AbortController();
+    pendingRef.current = controller;
     try {
       let reply;
-      const controller = new AbortController();
-      pendingRef.current = controller;
       if (aiAvailable) {
         const response = await fetch("/api/chat", {
           method: "POST",
-          signal: controller.signal,
+          signal: AbortSignal.any([
+            controller.signal,
+            AbortSignal.timeout(55000),
+          ]),
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            messages: next.slice(-20),
+            messages: next
+              .slice(-20)
+              .map((m) => ({
+                role: m.role,
+                content: m.content.slice(0, 6000),
+              })),
             tutorId: tutor.id,
             modelId,
             topic: topic.title,
@@ -1845,7 +1898,19 @@ function StudyRoom({
         const data = await response.json();
         if (!response.ok)
           throw new Error(data.error || "Something went wrong. Try again.");
+        if (typeof data.reply !== "string" || !data.reply.trim())
+          throw new Error(
+            "The server returned an empty answer. Try another model or test this connection in AI settings.",
+          );
         reply = data.reply;
+        setReplyMeta({
+          model: data.model || modelName,
+          latencyMs: data.latencyMs,
+          usage: data.usage,
+          truncated: ["length", "MAX_TOKENS", "max_tokens"].includes(
+            data.finishReason,
+          ),
+        });
       } else {
         await new Promise((r) => setTimeout(r, 650));
         if (controller.signal.aborted) return;
@@ -1863,18 +1928,41 @@ function StudyRoom({
       setMessages((prev) => [...prev, { role: "assistant", content: reply }]);
       if (autoSpeak) speech.speak(reply, tutor);
     } catch (e) {
-      if (e.name !== "AbortError") {
-        setMessages((prev) => [
-          ...prev,
-          {
-            role: "assistant",
-            content: `I hit a little bump: ${e.message}\n\nYour lesson is still here, and you can try your question again.`,
-          },
-        ]);
-      }
+      if (pendingRef.current !== controller) return;
+      setChatError(
+        controller.signal.aborted
+          ? "Response stopped. You can retry the same question."
+          : e.name === "TimeoutError"
+            ? "This request timed out. Test the connection or retry your question."
+            : e.message,
+      );
     } finally {
-      setBusy(false);
+      if (pendingRef.current === controller) {
+        pendingRef.current = null;
+        setBusy(false);
+      }
     }
+  };
+  const stopResponse = () => {
+    pendingRef.current?.abort();
+    setChatError("Response stopped. You can retry the same question.");
+  };
+  const exportChat = () => {
+    const text =
+      `# ${topic.title}\nTutor: ${tutor.name} · Model: ${modelName || "Local study mode"}\n\n` +
+      messages
+        .map(
+          (m) => `## ${m.role === "user" ? "You" : tutor.name}\n\n${m.content}`,
+        )
+        .join("\n\n");
+    const url = URL.createObjectURL(
+      new Blob([text], { type: "text/markdown;charset=utf-8" }),
+    );
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "sbud-conversation.md";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
   const toggleMic = () => {
     if (listening) {
@@ -2160,6 +2248,33 @@ function StudyRoom({
               aria-label="Local mode uses curated lessons and uploaded excerpts"
             />
           </button>
+          <div className="chat-tools">
+            <span>Auto-saved with your guest profile · last 8 chats</span>
+            <button
+              onClick={exportChat}
+              title="Downloads readable study content; keep it private"
+            >
+              Export chat
+            </button>
+            <button
+              disabled={busy}
+              onClick={() => {
+                if (
+                  window.confirm(
+                    "Clear this conversation? Export it first if you want to keep a copy.",
+                  )
+                ) {
+                  setMessages([greeting]);
+                  setChatError("");
+                  setLastRequest(null);
+                  setReplyMeta(null);
+                  speech.stop();
+                }
+              }}
+            >
+              Clear chat
+            </button>
+          </div>
           <div className="chat-messages" ref={chatRef} aria-live="polite">
             {messages.map((m, i) => (
               <div key={i} className={`message ${m.role}`}>
@@ -2172,7 +2287,15 @@ function StudyRoom({
                   </span>
                 )}
                 <div>
-                  <div className="message-text">{m.content}</div>
+                  <div className="message-text">
+                    {m.role === "assistant" && !sourceOnly ? (
+                      <React.Suspense fallback={m.content}>
+                        <ChatContent>{m.content}</ChatContent>
+                      </React.Suspense>
+                    ) : (
+                      m.content
+                    )}
+                  </div>
                   {m.role === "assistant" && (
                     <button
                       className="message-speak"
@@ -2240,6 +2363,39 @@ function StudyRoom({
                   ),
                 )}
               </div>
+            )}
+            {chatError && (
+              <div className="chat-error" role="alert">
+                <p>{chatError}</p>
+                <button
+                  disabled={busy || !lastRequest}
+                  onClick={() =>
+                    send(lastRequest?.at(-1)?.content || "Retry", true)
+                  }
+                >
+                  Retry last question
+                </button>
+                <button onClick={onModels}>AI settings</button>
+              </div>
+            )}
+            {replyMeta && (
+              <p className="chat-reply-meta">
+                {replyMeta.model}
+                {Number.isFinite(replyMeta.latencyMs)
+                  ? ` · ${(replyMeta.latencyMs / 1000).toFixed(1)}s`
+                  : ""}
+                {Number.isFinite(replyMeta.usage?.outputTokens)
+                  ? ` · ${replyMeta.usage.outputTokens} output tokens`
+                  : ""}
+                {replyMeta.truncated
+                  ? " · Answer reached its output limit; ask to continue."
+                  : ""}
+              </p>
+            )}
+            {busy && (
+              <button className="chat-stop" onClick={stopResponse}>
+                Stop response
+              </button>
             )}
             <form
               className="chat-input"

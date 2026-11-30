@@ -16,6 +16,9 @@ import {
   PROVIDERS,
   FREE_ACCESS_LABELS,
   openRouterModel,
+  nativeModel,
+  providerModel,
+  getModel,
 } from "./ai-models.js";
 
 export default function ModelPanel({
@@ -35,9 +38,15 @@ export default function ModelPanel({
   const [catalogBusy, setCatalogBusy] = useState(false);
   const [search, setSearch] = useState("");
   const [accessFilter, setAccessFilter] = useState("all");
-  const [connectionModelId, setConnectionModelId] = useState("openai-mini");
+  const initial =
+    selectedModel !== "local" ? getModel(selectedModel) : MODEL_CATALOG[0];
+  const [connectionModelId, setConnectionModelId] = useState(initial.id);
   const [accountId, setAccountId] = useState("");
-  const [provider, setProvider] = useState("openai");
+  const [provider, setProvider] = useState(initial.provider);
+  const [accountModels, setAccountModels] = useState([]);
+  const [accountMessage, setAccountMessage] = useState("");
+  const [exactId, setExactId] = useState("");
+  const [testDetails, setTestDetails] = useState(null);
   const [key, setKey] = useState("");
   const [remember, setRemember] = useState(status.remembered === true);
   const [diagnostic, setDiagnostic] = useState("");
@@ -56,6 +65,10 @@ export default function ModelPanel({
       setShow(false);
     }
     setProvider(nextProvider);
+    setExactId("");
+    setAccountMessage("");
+    setDiagnostic("");
+    setTestDetails(null);
     setConnectionModelId(
       MODEL_CATALOG.find((m) => m.provider === nextProvider)?.id,
     );
@@ -69,7 +82,12 @@ export default function ModelPanel({
       }));
   const router = baseModels.find((m) => m.provider === "openrouter");
   const dynamicSelected = openRouterModel(selectedModel);
-  const discovered = [...freeModels];
+  const discovered = [...freeModels, ...accountModels];
+  [nativeModel(selectedModel), nativeModel(connectionModelId)]
+    .filter(Boolean)
+    .forEach((m) => {
+      if (!discovered.some((d) => d.id === m.id)) discovered.unshift(m);
+    });
   if (dynamicSelected && !discovered.some((m) => m.id === selectedModel))
     discovered.unshift(dynamicSelected);
   const models = [
@@ -78,8 +96,16 @@ export default function ModelPanel({
       .filter((m) => !baseModels.some((base) => base.id === m.id))
       .map((m) => ({
         ...m,
-        available: Boolean(router?.available),
-        sessionKey: Boolean(router?.sessionKey),
+        available: Boolean(
+          baseModels.find((base) => base.provider === m.provider)?.available,
+        ),
+        sessionKey: Boolean(
+          baseModels.find((base) => base.provider === m.provider)?.sessionKey,
+        ),
+        verifiedAt:
+          status.verified?.[m.provider]?.model === m.model
+            ? status.verified[m.provider].at
+            : null,
       })),
   ];
   const providerInfo = PROVIDERS.find((p) => p.id === provider);
@@ -298,8 +324,11 @@ export default function ModelPanel({
             key={m.id}
             className={`model-option ${selectedModel === m.id ? "selected" : ""}`}
             onClick={() => {
-              if (m.available) onModel(m.id);
-              else {
+              if (m.available) {
+                onModel(m.id);
+                setDiagnostic("");
+                setTestDetails(null);
+              } else {
                 changeProvider(m.provider);
                 setConnectionModelId(m.id);
               }
@@ -311,8 +340,19 @@ export default function ModelPanel({
             <span>
               <strong>
                 {m.name}
-                <small className={m.available ? "configured" : ""}>
-                  {m.available ? "KEY CONNECTED" : "CONNECT KEY"}
+                <small
+                  className={m.available ? "configured" : ""}
+                  title={
+                    m.verifiedAt
+                      ? `Last successful inference: ${new Date(m.verifiedAt).toLocaleString()}. Access may change.`
+                      : "A saved key is not a successful model test."
+                  }
+                >
+                  {m.verifiedAt
+                    ? "VERIFIED"
+                    : m.available
+                      ? "KEY CONNECTED · UNTESTED"
+                      : "CONNECT KEY"}
                 </small>
               </strong>
               <span>
@@ -406,7 +446,15 @@ export default function ModelPanel({
               id="ai-connection-model"
               value={connectionModelId}
               disabled={busy || !safeToConnect}
-              onChange={(e) => setConnectionModelId(e.target.value)}
+              onChange={(e) => {
+                setConnectionModelId(e.target.value);
+                setDiagnostic("");
+                setTestDetails(null);
+                if (
+                  baseModels.some((m) => m.provider === provider && m.available)
+                )
+                  onModel(e.target.value);
+              }}
             >
               {models
                 .filter((m) => m.provider === provider)
@@ -422,6 +470,112 @@ export default function ModelPanel({
               permissions.
             </p>
           </>
+        )}
+        {!["custom", "openrouter"].includes(provider) && (
+          <section
+            className="account-model-discovery"
+            aria-label="Account model discovery"
+          >
+            <strong>Use models from your own account</strong>
+            <p>
+              Presets can become outdated. Load the provider's current model
+              list using the key entered below, or the existing connection.
+              Listing a model does not prove inference access.
+            </p>
+            <button
+              className="button button-white"
+              disabled={
+                busy ||
+                !safeToConnect ||
+                ![
+                  "openai",
+                  "anthropic",
+                  "google",
+                  "groq",
+                  "nvidia",
+                  "cerebras",
+                ].includes(provider)
+              }
+              onClick={async () => {
+                setBusy(true);
+                setAccountMessage("");
+                setError("");
+                try {
+                  const response = await fetch("/api/models/discover", {
+                    method: "POST",
+                    headers: {
+                      "Content-Type": "application/json",
+                      "x-sbud-client": "web",
+                    },
+                    body: JSON.stringify({
+                      provider,
+                      ...(key.trim() ? { apiKey: key } : {}),
+                    }),
+                  });
+                  const data = await response.json();
+                  if (!response.ok)
+                    throw new Error(data.error || "Discovery failed.");
+                  const valid = data.models
+                    .map((m) => providerModel(provider, m.model, m.name))
+                    .filter(Boolean);
+                  setAccountModels((prev) => [
+                    ...prev.filter((m) => m.provider !== provider),
+                    ...valid,
+                  ]);
+                  setAccountMessage(
+                    `${valid.length} account models loaded. ${data.warning || "Test an exact model to verify access."}`,
+                  );
+                  if (valid.length) setConnectionModelId(valid[0].id);
+                } catch (e) {
+                  setError(e.message);
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              Load my provider models
+            </button>
+            <label htmlFor="native-model-id">Exact native model ID</label>
+            <input
+              id="native-model-id"
+              value={exactId}
+              maxLength={160}
+              placeholder="Model ID from your provider dashboard"
+              onChange={(e) => setExactId(e.target.value)}
+              disabled={busy}
+            />
+            <button
+              className="button button-white"
+              disabled={busy || !exactId.trim()}
+              onClick={() => {
+                const m = providerModel(provider, exactId.trim());
+                if (!m)
+                  return setError(
+                    "Enter a valid model ID, not a URL or API key.",
+                  );
+                setAccountModels((prev) => [
+                  ...prev.filter((d) => d.id !== m.id),
+                  m,
+                ]);
+                setConnectionModelId(m.id);
+                setExactId("");
+                if (
+                  baseModels.some(
+                    (base) => base.provider === provider && base.available,
+                  )
+                )
+                  onModel(m.id);
+              }}
+            >
+              Use exact model ID
+            </button>
+            {accountMessage && <p role="status">{accountMessage}</p>}
+            <p>
+              Never paste an API key in the model ID. Provider plan pricing
+              applies; only OpenRouter's separate free-only catalog enforces
+              zero-price routing.
+            </p>
+          </section>
         )}
         {provider === "cloudflare" && (
           <>
@@ -630,24 +784,22 @@ export default function ModelPanel({
             onClick={async () => {
               setBusy(true);
               setDiagnostic("");
+              setTestDetails(null);
               try {
-                const response = await fetch("/api/chat", {
+                const response = await fetch("/api/models/test", {
                   method: "POST",
                   credentials: "same-origin",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
-                    modelId: selectedModel,
-                    tutorId: "bud",
-                    topic: "Connection diagnostic",
-                    context: "This is a connection check, not a study lesson.",
-                    messages: [
-                      { role: "user", content: "Reply with a short hello." },
-                    ],
-                  }),
+                  headers: {
+                    "Content-Type": "application/json",
+                    "x-sbud-client": "web",
+                  },
+                  body: JSON.stringify({ modelId: selectedModel }),
                 });
                 const result = await response.json();
                 if (!response.ok)
                   throw new Error(result.error || "Connection test failed.");
+                onStatus(result);
+                setTestDetails(result);
                 setDiagnostic(
                   "This model answered successfully. Your connection is working.",
                 );
@@ -661,7 +813,62 @@ export default function ModelPanel({
             Test selected model
           </button>
           {diagnostic && <p role="status">{diagnostic}</p>}
+          {testDetails && (
+            <div className="model-test-details">
+              <strong>Actual provider reply</strong>
+              <blockquote>{testDetails.reply}</blockquote>
+              <small>
+                {testDetails.latencyMs} ms ·{" "}
+                {testDetails.usage?.inputTokens ?? "—"} input tokens ·{" "}
+                {testDetails.usage?.outputTokens ?? "—"} output tokens. This is
+                reported usage, not an invoice.
+              </small>
+            </div>
+          )}
         </div>
+      )}
+      {baseModels.some((m) => m.sessionKey) && (
+        <section
+          className="model-server-note"
+          aria-label="Manage provider connections"
+        >
+          <strong>Manage provider connections</strong>
+          <p>
+            Remove one provider without disconnecting the others. Server-managed
+            keys cannot be removed here.
+          </p>
+          {PROVIDERS.filter((p) =>
+            baseModels.some((m) => m.provider === p.id && m.sessionKey),
+          ).map((p) => (
+            <button
+              key={p.id}
+              className="button button-white"
+              disabled={busy || !safeToConnect}
+              onClick={async () => {
+                setBusy(true);
+                setError("");
+                try {
+                  const response = await fetch(
+                    `/api/connections?provider=${p.id}`,
+                    { method: "DELETE", headers: { "x-sbud-client": "web" } },
+                  );
+                  const result = await response.json();
+                  if (!response.ok) throw new Error(result.error);
+                  onStatus(result);
+                  if (getModel(selectedModel).provider === p.id)
+                    onModel("local");
+                  notify(`${p.name} session credential removed.`);
+                } catch (e) {
+                  setError(e.message);
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              Disconnect {p.name}
+            </button>
+          ))}
+        </section>
       )}
       <div className="model-server-note">
         <strong>Prefer server-managed keys?</strong>

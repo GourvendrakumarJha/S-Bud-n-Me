@@ -65,6 +65,8 @@ export async function requestTutor({
   custom,
   fetchImpl,
   maxTokens = 3072,
+  signal,
+  onResult,
 }) {
   const selected = { ...getModel(modelId) };
   const customConfig =
@@ -78,7 +80,12 @@ export async function requestTutor({
         ? "gemini"
         : "openai");
   const send = fetchImpl || (customConfig ? customProviderFetch : fetch);
-  const reasoning = /gpt-oss|deepseek-r1|qwen3|nemotron/i.test(selected.model);
+  const openaiReasoning =
+    selected.provider === "openai" &&
+    /^(gpt-5|o[134](?:-|$))/.test(selected.model);
+  const reasoning =
+    openaiReasoning ||
+    /gpt-oss|deepseek-r1|qwen3|nemotron/i.test(selected.model);
   const outputLimit = Math.max(
     16,
     Math.min(4096, reasoning && maxTokens === 3072 ? 4096 : maxTokens),
@@ -130,10 +137,11 @@ export async function requestTutor({
         maxOutputTokens: outputLimit,
         ...(!customConfig
           ? {
-              thinkingConfig:
-                selected.model === "gemini-2.5-flash"
-                  ? { thinkingBudget: 0 }
-                  : { thinkingLevel: "LOW" },
+              thinkingConfig: /^gemini-2\.5/.test(selected.model)
+                ? { thinkingBudget: /pro/i.test(selected.model) ? 128 : 0 }
+                : /^gemini-[345]/.test(selected.model)
+                  ? { thinkingLevel: "LOW" }
+                  : undefined,
             }
           : {}),
       },
@@ -161,6 +169,12 @@ export async function requestTutor({
     };
   }
   if (reasoning && body.temperature !== undefined) delete body.temperature;
+  if (openaiReasoning) {
+    body.max_completion_tokens = body.max_tokens;
+    delete body.max_tokens;
+    // GPT-5 / o-series reject sampling temperature; don't force a reasoning
+    // effort because supported effort values vary between model generations.
+  }
   if (selected.provider === "openrouter") {
     // Defense in depth: the native adapter never routes to a paid model.
     if (
@@ -189,12 +203,18 @@ export async function requestTutor({
   try {
     response = await send(url, {
       method: "POST",
-      signal: AbortSignal.timeout(45000),
+      signal: signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(45000)])
+        : AbortSignal.timeout(45000),
       headers,
       body: JSON.stringify(body),
       redirect: "error",
     });
   } catch (error) {
+    if (signal?.aborted)
+      throw Object.assign(new Error("Request cancelled."), {
+        code: "cancelled",
+      });
     throw new Error(
       error.name === "TimeoutError"
         ? "The model took too long. Please try again."
@@ -269,5 +289,28 @@ export async function requestTutor({
           ? "The provider blocked this request. Try rephrasing the question."
           : "The model returned no text. Check that this is a chat model and try another model or a shorter question.",
     );
+  const rawUsage = format === "gemini" ? data?.usageMetadata : data?.usage;
+  const inputTokens =
+    rawUsage?.promptTokenCount ??
+    rawUsage?.prompt_tokens ??
+    rawUsage?.input_tokens;
+  const outputTokens =
+    rawUsage?.candidatesTokenCount ??
+    rawUsage?.completion_tokens ??
+    rawUsage?.output_tokens;
+  const usage = {};
+  if (Number.isFinite(inputTokens) && inputTokens >= 0)
+    usage.inputTokens = inputTokens;
+  if (Number.isFinite(outputTokens) && outputTokens >= 0)
+    usage.outputTokens = outputTokens;
+  onResult?.({
+    usage,
+    finishReason: String(
+      data?.choices?.[0]?.finish_reason ||
+        data?.candidates?.[0]?.finishReason ||
+        data?.stop_reason ||
+        "unknown",
+    ).slice(0, 40),
+  });
   return sourceOnly ? verifiedFileReply(reply, context) : reply;
 }

@@ -1,3 +1,4 @@
+import { validateChats } from "./chat-validation.js";
 // Only study data belongs in a profile/backup. Never include API credentials.
 export const WORKSPACE_KEYS = [
   "sbud-name",
@@ -8,6 +9,7 @@ export const WORKSPACE_KEYS = [
   "sbud-teaching-file",
   "sbud-file-only",
   "sbud-progress",
+  "sbud-chats",
 ];
 let active = null;
 export const workspaceStorage = {
@@ -60,7 +62,9 @@ export function validateWorkspace(data) {
     )
       throw new Error("Invalid study backup");
     const parsed = JSON.parse(value);
-    if (key === "sbud-progress") {
+    if (key === "sbud-chats") {
+      validateChats(parsed);
+    } else if (key === "sbud-progress") {
       if (
         !parsed ||
         !Array.isArray(parsed.completed) ||

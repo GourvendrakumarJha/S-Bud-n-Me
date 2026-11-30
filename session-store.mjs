@@ -95,7 +95,7 @@ export function createSessionStore({ env = process.env, now = Date.now } = {}) {
     res,
     keys,
     custom,
-    { cloudflareAccountId, remember = false } = {},
+    { cloudflareAccountId, remember = false, verified = {} } = {},
   ) {
     if (mode === "unavailable")
       throw new Error(
@@ -109,6 +109,18 @@ export function createSessionStore({ env = process.env, now = Date.now } = {}) {
       );
     const age = remember ? REMEMBERED_SESSION_AGE : SESSION_AGE;
     const session = { version: 1, keys, remember, expires: now() + age };
+    // At most one last-tested model per provider keeps protected cookies bounded.
+    session.verified = Object.fromEntries(
+      Object.entries(verified)
+        .filter(
+          ([p, v]) =>
+            PROVIDERS.includes(p) &&
+            typeof v?.model === "string" &&
+            v.model.length <= 160 &&
+            Number.isFinite(v.at),
+        )
+        .slice(0, PROVIDERS.length),
+    );
     if (cloudflareAccountId)
       session.cloudflareAccountId =
         validateCloudflareAccountId(cloudflareAccountId);

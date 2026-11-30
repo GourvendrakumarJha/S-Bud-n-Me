@@ -148,7 +148,7 @@ export async function unlockProfile(record, password = "") {
   }
 }
 export function parseProfileBackup(text) {
-  if (text.length > 4000000) throw new Error("Backup must be under 4 MB.");
+  if (text.length > 8000000) throw new Error("Backup must be under 8 MB.");
   const backup = JSON.parse(text);
   const r = backup.profile;
   if (

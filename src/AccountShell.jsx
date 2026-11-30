@@ -180,7 +180,7 @@ export default function AccountShell() {
   const restore = (file) =>
     perform(async () => {
       if (!file) return;
-      if (file.size > 4000000) throw new Error("Backup must be under 4 MB.");
+      if (file.size > 8000000) throw new Error("Backup must be under 8 MB.");
       const record = parseProfileBackup(await file.text());
       const existing = listProfiles().some((p) => p.id === record.id);
       if (

@@ -657,8 +657,15 @@ test("remember opt-in is sent securely and a selected expired AI never silently 
     live = true;
     await route.fulfill({ json: status() });
   });
-  await page.route("**/api/chat", (route) =>
-    route.fulfill({ json: { reply: "A live test answer." } }),
+  await page.route("**/api/models/test", (route) =>
+    route.fulfill({
+      json: {
+        ...status(),
+        reply: "A live test answer.",
+        latencyMs: 100,
+        usage: { inputTokens: 2, outputTokens: 5 },
+      },
+    }),
   );
   await page.goto("/");
   await page

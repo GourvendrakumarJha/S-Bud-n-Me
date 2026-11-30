@@ -106,7 +106,7 @@ test("backup imports preserve encrypted profiles and never accept credentials as
   for (const text of [
     "{}",
     JSON.stringify({ app: "sbud", version: 1, profile: { id: "../escape" } }),
-    "x".repeat(4000001),
+    "x".repeat(8000001),
   ])
     assert.throws(() => parseProfileBackup(text));
 });

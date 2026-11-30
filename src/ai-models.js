@@ -282,6 +282,7 @@ export function getModel(id) {
   return (
     MODEL_CATALOG.find((m) => m.id === id) ||
     openRouterModel(id) ||
+    nativeModel(id) ||
     MODEL_CATALOG[0]
   );
 }
@@ -307,7 +308,11 @@ export function openRouterModel(id, name) {
   };
 }
 export function isSupportedModel(id) {
-  return MODEL_CATALOG.some((m) => m.id === id) || isOpenRouterFreeId(id);
+  return (
+    MODEL_CATALOG.some((m) => m.id === id) ||
+    isOpenRouterFreeId(id) ||
+    Boolean(nativeModel(id))
+  );
 }
 export function validateCloudflareAccountId(value) {
   if (typeof value !== "string" || !/^[a-fA-F0-9]{32}$/.test(value))
@@ -315,4 +320,34 @@ export function validateCloudflareAccountId(value) {
       "Enter your 32-character Cloudflare account ID (not a URL).",
     );
   return value;
+}
+
+// Dynamic IDs select a model only, never an endpoint or provider. OpenRouter
+// deliberately remains on its separate free-only path.
+export function nativeModel(id, name) {
+  if (typeof id !== "string" || id.length > 200) return null;
+  const match =
+    /^native:([a-z]+):([A-Za-z0-9@][A-Za-z0-9._:/@+-]{0,159})$/.exec(id);
+  if (
+    !match ||
+    /^https?:/.test(match[2]) ||
+    !NATIVE_PROVIDER_IDS.includes(match[1]) ||
+    match[1] === "openrouter"
+  )
+    return null;
+  const base = MODEL_CATALOG.find((m) => m.provider === match[1]);
+  return {
+    ...base,
+    id,
+    model: match[2],
+    name: typeof name === "string" ? name.slice(0, 160) : match[2],
+    note: "Exact provider model · account access and pricing apply",
+  };
+}
+export function providerModel(provider, model, name) {
+  if (typeof model !== "string") return null;
+  const preset = MODEL_CATALOG.find(
+    (m) => m.provider === provider && m.model === model,
+  );
+  return preset || nativeModel(`native:${provider}:${model}`, name);
 }
