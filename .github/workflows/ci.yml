@@ -1,0 +1,47 @@
+name: Study app checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: study-app-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Unit, browser, and offline checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v5
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Run unit and API-session tests
+        run: npm test
+      - name: Build production app
+        run: npm run build
+      - name: Install browser and system dependencies
+        run: npx playwright install --with-deps chromium
+      - name: Test production workflows and offline reopening
+        run: npm run test:e2e
+        env:
+          PWA_TEST: "1"
+          E2E_NO_WEBGL: "1"
+      - name: Upload failure traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-failure-traces
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7

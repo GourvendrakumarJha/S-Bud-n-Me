@@ -1,0 +1,332 @@
+.account-loading {
+  display: grid;
+  min-height: 100dvh;
+  place-items: center;
+  background: #fbf8f2;
+  color: #574063;
+}
+.account-page {
+  min-height: 100dvh;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5vw;
+  padding: 48px max(5vw, 24px);
+  background: #fbf8f2;
+  color: #3d3540;
+  font-family: "DM Sans Variable", sans-serif;
+}
+.account-story {
+  position: relative;
+  padding: 15px 3vw 20px 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.account-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 32px;
+  font-weight: 800;
+  color: #624277;
+  text-decoration: none;
+  margin-bottom: 70px;
+}
+.account-eyebrow {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 2px;
+  color: #8c7993;
+}
+.account-story h1 {
+  font-size: clamp(38px, 4.7vw, 76px);
+  letter-spacing: -3px;
+  font-weight: 500;
+  line-height: 1.08;
+  margin: 24px 0;
+}
+.account-story h1 em {
+  color: #80618f;
+  font-weight: 400;
+}
+.account-story > p {
+  max-width: 370px;
+  line-height: 1.8;
+  color: #877d86;
+  font-size: 15px;
+}
+.account-orbit {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  color: #aac4a1;
+  font-size: 155px;
+  line-height: 1.2;
+  margin: 36px 0;
+}
+.account-orbit span {
+  font-size: 18px;
+  font-weight: 500;
+  color: #6e7d5f;
+  line-height: 1.5;
+}
+.account-trust {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  font-size: 11px;
+  line-height: 1.8;
+  color: #93828b;
+  max-width: 380px;
+  margin-top: auto;
+}
+.account-trust svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+}
+.account-card {
+  width: 100%;
+  max-width: 500px;
+  align-self: center;
+  padding: 36px;
+  border: 1px solid #e8e0e7;
+  border-radius: 24px;
+  background: #fffefa;
+  box-shadow: 0 20px 60px #62427708;
+}
+.account-card h2 {
+  font-size: 29px;
+  letter-spacing: -1px;
+  font-weight: 500;
+  margin: 14px 0;
+}
+.account-card > p {
+  font-size: 12px;
+  line-height: 1.8;
+  color: #8a7d8e;
+  overflow-wrap: anywhere;
+}
+.account-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  background: #f3eef5;
+  border-radius: 10px;
+  margin: 22px 0;
+}
+.account-tabs button {
+  flex: 1;
+  padding: 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  color: #8e7799;
+  cursor: pointer;
+}
+.account-tabs button.active {
+  background: white;
+  color: #604070;
+  box-shadow: 0 2px 6px #6545770a;
+}
+.account-label {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 11px;
+  color: #73627d;
+  margin: 16px 0;
+}
+.account-label input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  border: 1px solid #e4dae9;
+  padding: 12px 13px;
+  border-radius: 9px;
+  background: white;
+  font: inherit;
+  font-size: 14px;
+  color: #4e3c5a;
+}
+.account-label input:focus {
+  outline: 2px solid #b395c3;
+  outline-offset: 2px;
+}
+.account-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 18px 0;
+  font-size: 11px;
+  color: #85748c;
+}
+.account-card .button {
+  min-height: 44px;
+  margin: 8px 0;
+  font-size: 11px;
+  white-space: normal;
+  text-align: center;
+}
+.account-card .button.full-width {
+  width: 100%;
+}
+.account-notice {
+  padding: 12px;
+  border-radius: 10px;
+  background: #f5f7ef;
+  color: #6d7959 !important;
+  font-size: 10px !important;
+  line-height: 1.8;
+  margin: 15px 0;
+}
+.account-social {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  border-top: 1px solid #eee6ed;
+  padding-top: 18px;
+  margin-top: 18px;
+}
+.account-social button {
+  padding: 9px;
+  border-radius: 8px;
+  border: 1px solid #e9e2e9;
+  font-size: 10px;
+  background: #faf8fa;
+  color: #aa9bac;
+  cursor: not-allowed;
+}
+.account-social small {
+  font-size: 10px;
+  line-height: 1.8;
+  color: #9d8ca3;
+}
+.account-link {
+  border: 0;
+  background: transparent;
+  color: #80618f;
+  text-decoration: underline;
+  font: inherit;
+  font-size: 10px;
+  margin-top: 16px;
+  cursor: pointer;
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  line-height: 1.7;
+}
+.account-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 18px;
+}
+.account-topbar-button {
+  border: 1px solid #dfd2e9;
+  background: #fff;
+  color: #7a588d;
+  padding: 9px;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 10px;
+}
+.progress-save-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 24px;
+  padding: 20px;
+  background: #faf7ff;
+  border: 1px solid #e5d8ee;
+  border-radius: 16px;
+}
+.progress-save-panel > div {
+  flex: 1 1 250px;
+}
+.progress-save-panel strong {
+  font-size: 14px;
+}
+.progress-save-panel p {
+  font-size: 12px;
+  margin: 7px 0;
+}
+.progress-save-panel small {
+  font-size: 10px;
+  line-height: 1.7;
+  color: #927b9e;
+}
+.account-save-error {
+  position: fixed;
+  bottom: 20px;
+  left: 20px;
+  right: 20px;
+  z-index: 200;
+  background: #fff1e7;
+  color: #8c4430;
+  padding: 16px;
+  border: 1px solid #d8a490;
+  border-radius: 12px;
+  font-size: 12px;
+}
+.account-save-error button {
+  margin-left: 12px;
+  text-decoration: underline;
+}
+.connection-warning {
+  background: #fff3dc;
+  color: #806126;
+  padding: 14px;
+  border-radius: 12px;
+  font-size: 12px;
+  margin-bottom: 18px;
+  line-height: 1.7;
+}
+.connection-warning button {
+  text-decoration: underline;
+  margin-left: 10px;
+}
+.remember-connection {
+  display: flex !important;
+  gap: 8px;
+  align-items: flex-start;
+  font-size: 11px !important;
+  line-height: 1.7;
+}
+@media (max-width: 760px) {
+  .account-page {
+    grid-template-columns: 1fr;
+    gap: 20px;
+    padding: 24px 16px;
+  }
+  .account-story {
+    padding: 0;
+  }
+  .account-brand {
+    margin-bottom: 22px;
+    font-size: 26px;
+  }
+  .account-story h1 {
+    font-size: 38px;
+    letter-spacing: -1.5px;
+    margin: 12px 0;
+  }
+  .account-story > p {
+    font-size: 12px;
+    margin: 0;
+  }
+  .account-orbit,
+  .account-trust {
+    display: none;
+  }
+  .account-card {
+    padding: 24px 20px;
+    max-width: none;
+  }
+  .account-topbar-button {
+    font-size: 9px;
+    padding: 6px;
+  }
+}
