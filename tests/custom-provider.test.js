@@ -33,7 +33,7 @@ test('custom adapter uses selected endpoint, model and Bearer key without leakin
     assert.equal(init.redirect, 'error');
     const body = JSON.parse(init.body);
     assert.equal(body.model, custom.model);
-    assert.equal(body.max_tokens, 1200);
+    assert.equal(body.max_tokens, 3072);
     assert.match(body.messages[0].content, /Blaze/);
     assert.ok(!init.body.includes(options.apiKey));
     return { ok: true, json: async () => ({ choices: [{ message: { content: 'Custom tutor reply' } }] }) };
@@ -96,7 +96,7 @@ for (const format of ['anthropic', 'gemini']) {
         if (format === 'anthropic') {
           assert.equal(url, 'https://api.provider.com/v1/messages');
           assert.equal(body.model, custom.model);
-          assert.equal(body.max_tokens, 1200);
+          assert.equal(body.max_tokens, 3072);
           assert.match(body.system, /Blaze/);
           assert.equal(init.headers['anthropic-version'], '2023-06-01');
           return { ok: true, json: async () => ({ content: [{ type: 'text', text: 'Messages answer' }] }) };
@@ -104,7 +104,7 @@ for (const format of ['anthropic', 'gemini']) {
         assert.equal(url, 'https://api.provider.com/v1/models/org%2Fmodel-1%3Afree:generateContent');
         assert.match(body.systemInstruction.parts[0].text, /Blaze/);
         assert.equal(body.contents[0].role, 'user');
-        assert.equal(body.generationConfig.maxOutputTokens, 1200);
+        assert.equal(body.generationConfig.maxOutputTokens, 3072);
         assert.equal(body.generationConfig.thinkingConfig, undefined);
         assert.equal(body.messages, undefined);
         return { ok: true, json: async () => ({ candidates: [{ content: { parts: [{ thought: true, text: 'hidden' }, { text: 'GenerateContent answer' }] } }] }) };

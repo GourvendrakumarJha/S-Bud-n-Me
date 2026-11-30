@@ -39,6 +39,8 @@ export default function ModelPanel({
   const [accountId, setAccountId] = useState("");
   const [provider, setProvider] = useState("openai");
   const [key, setKey] = useState("");
+  const [remember, setRemember] = useState(status.remembered === true);
+  const [diagnostic, setDiagnostic] = useState("");
   const [authType, setAuthType] = useState("api-key");
   const usingToken = provider === "custom" && authType === "bearer-token";
   const credentialName = usingToken ? "access token" : "API key";
@@ -139,6 +141,7 @@ export default function ModelPanel({
         headers: { "Content-Type": "application/json", "x-sbud-client": "web" },
         body: JSON.stringify({
           provider,
+          ...(remember || status.remembered ? { remember } : {}),
           ...(provider !== "custom" ? { modelId: connectionModelId } : {}),
           ...(provider === "cloudflare" ? { accountId } : {}),
           ...(usingToken
@@ -154,7 +157,11 @@ export default function ModelPanel({
       onStatus(data);
       onModel(connectionModelId);
       setKey("");
-      notify("AI connected for this browser session. Your tutor is ready.");
+      notify(
+        remember
+          ? "AI connected. Remembered on this device for up to 30 days."
+          : "AI connected for 4 hours. Enable Remember when connecting to keep it longer.",
+      );
     } catch (e) {
       setError(e.message);
     } finally {
@@ -232,6 +239,16 @@ export default function ModelPanel({
           limits or silently switch to a paid provider.
         </p>
       </section>
+      {status.sessionExpires && (
+        <p className="account-notice">
+          {status.remembered
+            ? "Remembered on this device"
+            : "Temporary connection"}{" "}
+          · expires {new Date(status.sessionExpires).toLocaleString()}. Closing
+          the app does not disconnect it. Signing out, clearing cookies,
+          revoking the provider credential, or expiry does.
+        </p>
+      )}
       <div className="model-filters">
         <label>
           Find a model
@@ -295,7 +312,7 @@ export default function ModelPanel({
               <strong>
                 {m.name}
                 <small className={m.available ? "configured" : ""}>
-                  {m.available ? "READY" : "CONNECT KEY"}
+                  {m.available ? "KEY CONNECTED" : "CONNECT KEY"}
                 </small>
               </strong>
               <span>
@@ -514,6 +531,19 @@ export default function ModelPanel({
             )}
           </>
         )}
+        <label className="remember-connection">
+          <input
+            type="checkbox"
+            checked={remember}
+            disabled={
+              busy || !safeToConnect || status.sessionStorage === "memory"
+            }
+            onChange={(e) => setRemember(e.target.checked)}
+          />{" "}
+          Remember AI connections on this trusted device for up to 30 days.
+          Credentials remain encrypted in an HttpOnly cookie. Do not enable on
+          shared devices.
+        </label>
         <label htmlFor="ai-key">
           {usingToken ? "Access token" : "API key"} · never stored in plaintext
           on your device
@@ -568,11 +598,12 @@ export default function ModelPanel({
         </button>
         <p className="model-privacy">
           <ShieldCheck size={14} />
-          Credentials expire from the app after 4 hours (or become unusable
-          sooner if the provider expires them) and are protected in server
-          memory or an encrypted HttpOnly session cookie, depending on the host.
-          Disconnect removes this browser’s cookie. Chat context is shared with
-          your chosen AI provider only when you ask a question.
+          Temporary connections expire after 4 hours; remembered connections
+          after 30 days (or sooner if the provider revokes or expires the
+          credential) and are protected in server memory or an encrypted
+          HttpOnly session cookie, depending on the host. Disconnect removes
+          this browser’s cookie. Chat context is shared with your chosen AI
+          provider only when you ask a question.
         </p>
         {models.some((m) => m.sessionKey) && (
           <button
@@ -585,6 +616,53 @@ export default function ModelPanel({
           </button>
         )}
       </div>
+      {models.some((m) => m.id === selectedModel && m.available) && (
+        <div className="model-server-note">
+          <strong>Check the selected model</strong>
+          <p>
+            A connected key does not guarantee access to every model. This sends
+            a small real request to the selected provider; quota or usage
+            charges may apply.
+          </p>
+          <button
+            className="button button-white"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              setDiagnostic("");
+              try {
+                const response = await fetch("/api/chat", {
+                  method: "POST",
+                  credentials: "same-origin",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    modelId: selectedModel,
+                    tutorId: "bud",
+                    topic: "Connection diagnostic",
+                    context: "This is a connection check, not a study lesson.",
+                    messages: [
+                      { role: "user", content: "Reply with a short hello." },
+                    ],
+                  }),
+                });
+                const result = await response.json();
+                if (!response.ok)
+                  throw new Error(result.error || "Connection test failed.");
+                setDiagnostic(
+                  "This model answered successfully. Your connection is working.",
+                );
+              } catch (e) {
+                setDiagnostic(e.message);
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            Test selected model
+          </button>
+          {diagnostic && <p role="status">{diagnostic}</p>}
+        </div>
+      )}
       <div className="model-server-note">
         <strong>Prefer server-managed keys?</strong>
         <p>

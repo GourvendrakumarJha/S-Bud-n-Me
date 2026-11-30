@@ -1,3 +1,4 @@
+import { workspaceStorage } from "./workspace-store.js";
 import { parseTeachingContent, fileOnlyReply } from "./file-only.js";
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import {
@@ -245,12 +246,12 @@ function useSpeech() {
     supported,
     setVoiceName: (v) => {
       setVoiceName(v);
-      localStorage.setItem("sbud-voice", JSON.stringify(v));
+      workspaceStorage.setItem("sbud-voice", JSON.stringify(v));
     },
   };
 }
 
-export default function App() {
+export default function App({ onAccount, onSave, onExport, saveState } = {}) {
   const [page, setPage] = useState("dashboard");
   const [syllabusDocument, setSyllabus] = useState(() =>
     readStorage("sbud-syllabus", null),
@@ -278,6 +279,7 @@ export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [toast, setToast] = useState("");
   const [aiStatus, setAiStatus] = useState({ aiAvailable: false, models: [] });
+  const [statusChecked, setStatusChecked] = useState(false);
   const [tutorId, setTutorId] = useState(() =>
     readStorage("sbud-tutor", "bud"),
   );
@@ -314,6 +316,10 @@ export default function App() {
   )
     ? desiredModel
     : "local";
+  const connectionLost =
+    statusChecked &&
+    !["auto", "local"].includes(modelChoice) &&
+    effectiveModel === "local";
   const selectedModel =
     effectiveModel === "local"
       ? null
@@ -328,12 +334,12 @@ export default function App() {
   const chooseTutor = (value) => {
     speech.stop();
     setTutorId(value.id);
-    localStorage.setItem("sbud-tutor", JSON.stringify(value.id));
+    workspaceStorage.setItem("sbud-tutor", JSON.stringify(value.id));
   };
   const chooseModel = (value) => {
     speech.stop();
     setModelChoice(value);
-    localStorage.setItem("sbud-model", JSON.stringify(value));
+    workspaceStorage.setItem("sbud-model", JSON.stringify(value));
   };
   const previewTutor = (value) => {
     if (speech.speaking && speech.speakerId === value.id) {
@@ -346,7 +352,10 @@ export default function App() {
   const refreshModels = () =>
     fetch("/api/status")
       .then((r) => r.json())
-      .then(setAiStatus)
+      .then((data) => {
+        setAiStatus(data);
+        setStatusChecked(true);
+      })
       .catch(() => {});
   const openModels = () => {
     refreshModels();
@@ -365,7 +374,7 @@ export default function App() {
   const notify = (text) => setToast(text);
   useEffect(() => {
     try {
-      localStorage.setItem("sbud-progress", JSON.stringify(progress));
+      workspaceStorage.setItem("sbud-progress", JSON.stringify(progress));
     } catch {
       setToast("Your browser storage is full. Progress may not be saved.");
     }
@@ -378,6 +387,17 @@ export default function App() {
   }, [toast]);
   useEffect(() => {
     refreshModels();
+    const refresh = () => {
+      if (document.visibilityState === "visible") refreshModels();
+    };
+    window.addEventListener("focus", refresh);
+    window.addEventListener("pageshow", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener("pageshow", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
   }, []);
   useEffect(() => {
     speech.stop();
@@ -455,7 +475,7 @@ export default function App() {
   };
   const onUpload = (data) => {
     try {
-      localStorage.setItem("sbud-syllabus", JSON.stringify(data));
+      workspaceStorage.setItem("sbud-syllabus", JSON.stringify(data));
     } catch {
       throw new Error(
         "This document is too large for your browser storage. Try a shorter syllabus.",
@@ -474,7 +494,7 @@ export default function App() {
   };
   const changeFileOnly = (enabled) => {
     speech.stop();
-    localStorage.setItem("sbud-file-only", JSON.stringify(enabled));
+    workspaceStorage.setItem("sbud-file-only", JSON.stringify(enabled));
     setFileOnly(enabled);
     setActiveTopicId(null);
     setFilter("All subjects");
@@ -482,8 +502,8 @@ export default function App() {
   };
   const onContentUpload = (data) => {
     try {
-      localStorage.setItem("sbud-teaching-file", JSON.stringify(data));
-      localStorage.setItem("sbud-file-only", "true");
+      workspaceStorage.setItem("sbud-teaching-file", JSON.stringify(data));
+      workspaceStorage.setItem("sbud-file-only", "true");
     } catch {
       throw new Error(
         "This content is too large for browser storage. Try a shorter file.",
@@ -618,6 +638,11 @@ export default function App() {
             </span>
           </div>
           <div className="topbar-right">
+            {onAccount && (
+              <button className="account-topbar-button" onClick={onAccount}>
+                My account
+              </button>
+            )}
             <button
               className="header-model-selector local-mode"
               onClick={openModels}
@@ -681,6 +706,17 @@ export default function App() {
         <main
           className={`main-content ${page === "study" ? "study-main" : ""}`}
         >
+          {connectionLost && (
+            <div className="connection-warning" role="alert">
+              Your selected AI connection is unavailable or expired. Saved
+              lessons still work, but local study mode is not a replacement for
+              AI answers.
+              <button onClick={openModels}>Reconnect AI</button>
+              <button onClick={() => chooseModel("local")}>
+                Use local mode explicitly
+              </button>
+            </div>
+          )}
           {["dashboard", "syllabus", "study", "flashcards"].includes(page) && (
             <section
               className="teaching-source-panel"
@@ -725,7 +761,7 @@ export default function App() {
                     className="text-button"
                     onClick={() => {
                       changeFileOnly(false);
-                      localStorage.removeItem("sbud-teaching-file");
+                      workspaceStorage.removeItem("sbud-teaching-file");
                       setTeachingFile(null);
                       notify(
                         "Teaching content removed. Your original syllabus is unchanged.",
@@ -1172,6 +1208,7 @@ export default function App() {
               sourceOnly={sourceOnly}
               speech={speech}
               aiAvailable={aiAvailable}
+              requiresConnection={connectionLost}
               completed={progress.completed.includes(activeTopic.id)}
               onComplete={() => markComplete(activeTopic)}
               onQuiz={(correct) =>
@@ -1195,6 +1232,27 @@ export default function App() {
                 }))
               }
             />
+          )}
+          {page === "progress" && onSave && (
+            <section className="progress-save-panel">
+              <div>
+                <strong>Keep your learning journey</strong>
+                <p>{saveState || "Automatic saving is on"}</p>
+                <small>
+                  Saved under your guest ID on this device. Export a backup to
+                  keep a copy elsewhere.
+                </small>
+              </div>
+              <button className="button button-purple" onClick={onSave}>
+                Save progress now
+              </button>
+              <button className="button button-white" onClick={onExport}>
+                Export progress backup
+              </button>
+              <button className="text-button" onClick={onAccount}>
+                Restore or manage account
+              </button>
+            </section>
           )}
           {page === "progress" && (
             <Progress
@@ -1364,7 +1422,7 @@ export default function App() {
           name={name}
           setName={(n) => {
             setName(n);
-            localStorage.setItem("sbud-name", JSON.stringify(n));
+            workspaceStorage.setItem("sbud-name", JSON.stringify(n));
           }}
           speech={speech}
           aiAvailable={aiAvailable}
@@ -1372,10 +1430,10 @@ export default function App() {
           onInstall={() => setModal("install")}
           onClose={() => setModal(null)}
           onReset={() => {
-            localStorage.removeItem("sbud-syllabus");
-            localStorage.removeItem("sbud-progress");
-            localStorage.removeItem("sbud-teaching-file");
-            localStorage.removeItem("sbud-file-only");
+            workspaceStorage.removeItem("sbud-syllabus");
+            workspaceStorage.removeItem("sbud-progress");
+            workspaceStorage.removeItem("sbud-teaching-file");
+            workspaceStorage.removeItem("sbud-file-only");
             setTeachingFile(null);
             setFileOnly(false);
             setSyllabus(null);
@@ -1716,6 +1774,7 @@ function StudyRoom({
   sourceOnly = false,
   speech,
   aiAvailable,
+  requiresConnection = false,
   completed,
   onComplete,
   onQuiz,
@@ -1751,6 +1810,13 @@ function StudyRoom({
   );
   const send = async (text = input) => {
     if (!text.trim() || busy) return;
+    if (requiresConnection) {
+      onModels();
+      notify(
+        "Reconnect your selected AI, or choose Local study mode explicitly.",
+      );
+      return;
+    }
     const content = text.trim().slice(0, 4000);
     const next = [...messages, { role: "user", content }];
     setInput("");

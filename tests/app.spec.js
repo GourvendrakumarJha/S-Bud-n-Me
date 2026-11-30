@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./workspace-fixture.js";
 
 const uploadText = `Chapter 1: Ecosystems\nAn ecosystem includes living organisms and their physical environment.\nEnergy flows through food chains from producers to consumers.\n\nChapter 2: Biodiversity\nBiodiversity describes the variety of life in a given area.\nConservation protects ecosystems and endangered species.`;
 

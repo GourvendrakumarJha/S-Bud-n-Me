@@ -84,11 +84,15 @@ export function fileOnlyReply(question, topic, document) {
 // hallucinate: discard its prose and accept only exact source substrings.
 export function verifiedFileReply(reply, context) {
   try {
+    const clean = reply
+      .trim()
+      .replace(/^```(?:json)?\s*/i, "")
+      .replace(/\s*```$/, "");
+    // Some otherwise capable models wrap valid JSON in a short preface.
+    const start = clean.indexOf("{"),
+      end = clean.lastIndexOf("}");
     const data = JSON.parse(
-      reply
-        .trim()
-        .replace(/^```(?:json)?\s*/i, "")
-        .replace(/\s*```$/, ""),
+      start >= 0 && end >= start ? clean.slice(start, end + 1) : clean,
     );
     if (
       data.notFound === true ||

@@ -47,9 +47,9 @@ function status(req, suppliedSession) {
     available: Boolean(
       (session?.keys[model.provider] ||
         process.env[PROVIDER_ENV[model.provider]]) &&
-        (model.provider !== "cloudflare" ||
-          session?.cloudflareAccountId ||
-          /^[a-fA-F0-9]{32}$/.test(process.env.CLOUDFLARE_ACCOUNT_ID || "")),
+      (model.provider !== "cloudflare" ||
+        session?.cloudflareAccountId ||
+        /^[a-fA-F0-9]{32}$/.test(process.env.CLOUDFLARE_ACCOUNT_ID || "")),
     ),
     sessionKey: Boolean(session?.keys[model.provider]),
   }));
@@ -58,6 +58,7 @@ function status(req, suppliedSession) {
     models,
     sessionExpires: session?.expires || null,
     sessionStorage: sessions.mode,
+    remembered: session?.remember === true,
   };
 }
 app.get("/api/status", (req, res) => {
@@ -81,7 +82,19 @@ app.post("/api/connections", async (req, res) => {
     authType,
     modelId,
     accountId,
+    remember,
   } = req.body || {};
+  if (remember !== undefined && typeof remember !== "boolean")
+    return res
+      .status(400)
+      .json({ error: "Choose a valid remember-connection setting." });
+  if (remember === true && sessions.mode !== "encrypted-cookie")
+    return res
+      .status(400)
+      .json({
+        error:
+          "Persistent connections require server-side session encryption. Disable Remember for a temporary connection.",
+      });
   let credential;
   try {
     credential = connectionCredential(req.body || {});
@@ -129,9 +142,16 @@ app.post("/api/connections", async (req, res) => {
       modelId: model.id,
       tutorId: "bud",
       topic: "Connection check",
-      maxTokens: ["groq", "cerebras", "openrouter", "google"].includes(provider)
-        ? 256
-        : 64,
+      // Reasoning consumes the same output budget as visible text. A 64/256
+      // token probe can succeed upstream yet return no answer at all.
+      maxTokens:
+        provider === "google"
+          ? 2048
+          : /gpt-oss|deepseek-r1|qwen3|nemotron/i.test(
+                custom?.model || model.model,
+              ) || provider === "openrouter"
+            ? 4096
+            : 128,
       context: "No study material. This is a connection test.",
       messages: [{ role: "user", content: "Reply with just: Connected." }],
       apiKey: credential,
@@ -147,6 +167,7 @@ app.post("/api/connections", async (req, res) => {
       {
         cloudflareAccountId:
           cloudflareAccountId || previous?.cloudflareAccountId,
+        remember: remember ?? previous?.remember ?? false,
       },
     );
     res.json(status(req, session));

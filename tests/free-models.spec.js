@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./workspace-fixture.js";
 import { MODEL_CATALOG, openRouterModel } from "../src/ai-models.js";
 
 const dynamic = openRouterModel(

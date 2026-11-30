@@ -7,6 +7,7 @@ import { validateCustomProvider } from "./custom-provider.mjs";
 import { randomBytes, createCipheriv, createDecipheriv } from "node:crypto";
 
 export const SESSION_AGE = 4 * 60 * 60 * 1000;
+export const REMEMBERED_SESSION_AGE = 30 * 24 * 60 * 60 * 1000;
 const COOKIE = "sbud_session";
 const PROVIDERS = [...NATIVE_PROVIDER_IDS, "custom"];
 
@@ -52,7 +53,11 @@ export function createSessionStore({ env = process.env, now = Date.now } = {}) {
           session.version !== 1 ||
           !Number.isFinite(session.expires) ||
           session.expires <= now() ||
-          session.expires > now() + SESSION_AGE ||
+          session.expires >
+            now() +
+              (session.remember === true
+                ? REMEMBERED_SESSION_AGE
+                : SESSION_AGE) ||
           !session.keys ||
           Array.isArray(session.keys) ||
           Object.keys(session.keys).some(
@@ -85,12 +90,25 @@ export function createSessionStore({ env = process.env, now = Date.now } = {}) {
     }
     return { id, session };
   }
-  function save(req, res, keys, custom, { cloudflareAccountId } = {}) {
+  function save(
+    req,
+    res,
+    keys,
+    custom,
+    { cloudflareAccountId, remember = false } = {},
+  ) {
     if (mode === "unavailable")
       throw new Error(
         "Session-key connections need SESSION_ENCRYPTION_KEY configured on this host. Server-managed provider keys still work.",
       );
-    const session = { version: 1, keys, expires: now() + SESSION_AGE };
+    if (typeof remember !== "boolean")
+      throw new Error("Choose a valid remember-connection setting.");
+    if (remember && mode !== "encrypted-cookie")
+      throw new Error(
+        "Remembered connections require SESSION_ENCRYPTION_KEY on this server. Turn off Remember to use a temporary connection.",
+      );
+    const age = remember ? REMEMBERED_SESSION_AGE : SESSION_AGE;
+    const session = { version: 1, keys, remember, expires: now() + age };
     if (cloudflareAccountId)
       session.cloudflareAccountId =
         validateCloudflareAccountId(cloudflareAccountId);
@@ -130,7 +148,7 @@ export function createSessionStore({ env = process.env, now = Date.now } = {}) {
         Boolean(env.VERCEL) ||
         req.secure ||
         req.headers["x-forwarded-proto"] === "https",
-      maxAge: SESSION_AGE,
+      maxAge: age,
       path: "/api",
     });
     return { id, session };

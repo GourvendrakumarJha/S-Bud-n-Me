@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./workspace-fixture.js";
 import { MODEL_CATALOG } from "../src/ai-models.js";
 
 const models = MODEL_CATALOG.map((m) => ({ ...m, available: true }));
@@ -6,7 +6,9 @@ const models = MODEL_CATALOG.map((m) => ({ ...m, available: true }));
 // Provider workflow tests must not depend on the changing public discovery
 // catalog. Discovery itself is exercised with explicit fixtures in free-models.
 test.beforeEach(async ({ page }) => {
-  await page.route('**/api/free-models', route => route.fulfill({ json: { models: [], stale: false } }));
+  await page.route("**/api/free-models", (route) =>
+    route.fulfill({ json: { models: [], stale: false } }),
+  );
 });
 
 test("selecting a tutor persists the character, theme, teaching voice and local method", async ({
@@ -106,7 +108,7 @@ test("AI chooser switches between real model IDs, keeps the tutor, and supports 
     .getByRole("button", { name: "Choose AI model", exact: true })
     .click();
   await page
-    .getByRole("button", { name: /Claude Sonnet 4\.5\s*READY/ })
+    .getByRole("button", { name: /Claude Sonnet 4\.5\s*KEY CONNECTED/ })
     .click();
   await page.getByRole("button", { name: "Back to my study space" }).click();
   await page.getByRole("button", { name: "Let’s study together" }).click();
@@ -119,7 +121,9 @@ test("AI chooser switches between real model IDs, keeps the tutor, and supports 
   expect(payloads[0].modelId).toBe("claude-sonnet");
   expect(payloads[0].tutorId).toBe("blaze");
   await page.locator(".session-model").click();
-  await page.getByRole("button", { name: /Gemini 2\.5 Flash\s*READY/ }).click();
+  await page
+    .getByRole("button", { name: /Gemini 2\.5 Flash\s*KEY CONNECTED/ })
+    .click();
   await page.getByRole("button", { name: "Back to my study space" }).click();
   await expect(page.locator(".chat-mode")).toContainText("GEMINI 2.5 FLASH");
   await page.locator(".session-model").click();
@@ -158,14 +162,20 @@ test("session key UI verifies through the server and never saves the key to loca
     .click();
   await page.getByLabel("AI provider", { exact: true }).selectOption("google");
   await page
-    .getByLabel("API key · never stored in plaintext on your device", { exact: true })
+    .getByLabel("API key · never stored in plaintext on your device", {
+      exact: true,
+    })
     .fill("fake-ui-test-key-not-a-real-credential");
   await expect(
-    page.getByLabel("API key · never stored in plaintext on your device", { exact: true }),
+    page.getByLabel("API key · never stored in plaintext on your device", {
+      exact: true,
+    }),
   ).toHaveAttribute("type", "password");
   await page.getByRole("button", { name: "Connect securely" }).click();
   await expect(
-    page.getByLabel("API key · never stored in plaintext on your device", { exact: true }),
+    page.getByLabel("API key · never stored in plaintext on your device", {
+      exact: true,
+    }),
   ).toHaveValue("");
   expect(keySent).toBe("fake-ui-test-key-not-a-real-credential");
   expect(
@@ -191,7 +201,9 @@ test("invalid API setup shows a clear error instead of faking a connection", asy
     .getByRole("button", { name: "Choose AI model", exact: true })
     .click();
   await page
-    .getByLabel("API key · never stored in plaintext on your device", { exact: true })
+    .getByLabel("API key · never stored in plaintext on your device", {
+      exact: true,
+    })
     .fill("fake-test-rejected-key");
   await page.getByRole("button", { name: "Connect securely" }).click();
   await expect(page.getByRole("alert")).toContainText("could not reach OpenAI");
@@ -306,9 +318,12 @@ test("switching provider clears and re-masks a key entered for another provider"
   await page
     .getByRole("button", { name: "Choose AI model", exact: true })
     .click();
-  const key = page.getByLabel("API key · never stored in plaintext on your device", {
-    exact: true,
-  });
+  const key = page.getByLabel(
+    "API key · never stored in plaintext on your device",
+    {
+      exact: true,
+    },
+  );
   await key.fill("fake-openai-key-never-send-to-another-provider");
   await page.getByRole("button", { name: "Show API key", exact: true }).click();
   await expect(key).toHaveAttribute("type", "text");
@@ -328,124 +343,358 @@ test("switching provider clears and re-masks a key entered for another provider"
   await expect(key).toHaveAttribute("type", "password");
 });
 
-test("custom provider connects, selects the exact model, chats and disconnects", async ({ page }) => {
+test("custom provider connects, selects the exact model, chats and disconnects", async ({
+  page,
+}) => {
   let connected = false;
   let submitted, chat;
-  const status = () => ({ aiAvailable: connected, models: MODEL_CATALOG.map(m => ({ ...m, ...(m.id === 'custom' && connected ? { name: 'org/my-model', model: 'org/my-model', available: true, sessionKey: true } : { available: false }) })) });
-  await page.route('**/api/status', r => r.fulfill({ json: status() }));
-  await page.route('**/api/connections', async r => {
-    connected = r.request().method() === 'POST';
+  const status = () => ({
+    aiAvailable: connected,
+    models: MODEL_CATALOG.map((m) => ({
+      ...m,
+      ...(m.id === "custom" && connected
+        ? {
+            name: "org/my-model",
+            model: "org/my-model",
+            available: true,
+            sessionKey: true,
+          }
+        : { available: false }),
+    })),
+  });
+  await page.route("**/api/status", (r) => r.fulfill({ json: status() }));
+  await page.route("**/api/connections", async (r) => {
+    connected = r.request().method() === "POST";
     if (connected) submitted = r.request().postDataJSON();
     await r.fulfill({ json: status() });
   });
-  await page.route('**/api/chat', async r => {
+  await page.route("**/api/chat", async (r) => {
     chat = r.request().postDataJSON();
-    await r.fulfill({ json: { reply: 'Custom study reply.', model: 'org/my-model' } });
-  });
-  await page.goto('/#ai');
-  await page.getByLabel('AI provider', { exact: true }).selectOption('custom');
-  const key = page.getByLabel('API key · never stored in plaintext on your device', { exact: true });
-  await page.getByLabel('API base URL', { exact: true }).fill('https://api.provider.com/v1');
-  await page.getByLabel('Model ID', { exact: true }).fill('org/my-model');
-  await key.fill('fake-custom-test-key');
-  await page.getByRole('button', { name: 'Show API key', exact: true }).click();
-  await page.getByLabel('API base URL', { exact: true }).fill('https://api.other-provider.com/v1');
-  await expect(key).toHaveValue('');
-  await expect(key).toHaveAttribute('type', 'password');
-  await expect(page.getByRole('button', { name: 'Connect securely' })).toBeDisabled();
-  await key.fill('fake-custom-test-key');
-  await page.getByRole('button', { name: 'Connect securely' }).click();
-  await expect(page.locator('.model-option.selected')).toContainText('org/my-model');
-  expect(submitted).toEqual({ provider: 'custom', apiKey: 'fake-custom-test-key', baseUrl: 'https://api.other-provider.com/v1', model: 'org/my-model', format: 'openai' });
-  await expect(key).toHaveValue('');
-  expect(await page.evaluate(() => JSON.stringify({ ...localStorage }))).not.toContain('fake-custom-test-key');
-  await page.getByRole('button', { name: 'Back to my study space' }).click();
-  await expect(page.getByRole('button', { name: 'Choose AI model', exact: true })).toContainText('org/my-model');
-  await page.getByRole('button', { name: 'Let’s study together' }).click();
-  await page.getByRole('button', { name: 'Break it down', exact: true }).click();
-  await expect(page.locator('.message-text').last()).toContainText('Custom study reply.');
-  expect(chat.modelId).toBe('custom');
-  await page.getByRole('button', { name: 'Choose AI model', exact: true }).click();
-  await page.getByRole('button', { name: 'Disconnect session keys' }).click();
-  await expect(page.locator('.model-option.selected')).toContainText('Local study mode');
-});
-
-test('custom access token option clears credentials, connects and never persists the token', async ({ page }) => {
-  let submitted;
-  await page.route('**/api/status', r => r.fulfill({ json: { aiAvailable: false, models: MODEL_CATALOG.map(m => ({ ...m, available: false })) } }));
-  await page.route('**/api/connections', async r => {
-    submitted = r.request().postDataJSON();
-    await r.fulfill({ json: { aiAvailable: true, models: MODEL_CATALOG.map(m => ({ ...m, available: m.id === 'custom', sessionKey: m.id === 'custom' })) } });
-  });
-  await page.goto('/#ai');
-  await page.getByLabel('AI provider', { exact: true }).selectOption('custom');
-  await page.getByLabel('API base URL', { exact: true }).fill('https://api.provider.com/v1');
-  await page.getByLabel('Model ID', { exact: true }).fill('org/my-model');
-  await page.locator('#ai-key').fill('fake-api-key-to-clear');
-  await page.getByRole('button', { name: 'Show API key', exact: true }).click();
-  await page.getByLabel('Authentication type', { exact: true }).selectOption('bearer-token');
-  const token = page.getByLabel('Access token · never stored in plaintext on your device', { exact: true });
-  await expect(token).toHaveValue('');
-  await expect(token).toHaveAttribute('type', 'password');
-  await expect(page.getByText('Tokens are not refreshed automatically', { exact: false })).toBeVisible();
-  await token.fill('Bearer fake.access.token');
-  await page.getByRole('button', { name: 'Show access token', exact: true }).click();
-  await expect(token).toHaveAttribute('type', 'text');
-  await page.getByRole('button', { name: 'Hide access token', exact: true }).click();
-  await page.getByRole('button', { name: 'Connect securely' }).click();
-  await expect(page.locator('.model-option.selected')).toContainText('Custom model');
-  expect(submitted).toEqual({ provider: 'custom', authType: 'bearer-token', accessToken: 'Bearer fake.access.token', baseUrl: 'https://api.provider.com/v1', model: 'org/my-model', format: 'openai' });
-  await expect(token).toHaveValue('');
-  expect(await page.evaluate(() => JSON.stringify({ local: { ...localStorage }, session: { ...sessionStorage } }))).not.toContain('fake.access.token');
-  await token.fill('another.fake.token');
-  await page.getByRole('button', { name: 'Show access token', exact: true }).click();
-  await page.getByLabel('Authentication type', { exact: true }).selectOption('api-key');
-  await expect(page.locator('#ai-key')).toHaveValue('');
-  await expect(page.locator('#ai-key')).toHaveAttribute('type', 'password');
-});
-
-test('NVIDIA is a first-class provider, verifies its key and selects the hosted model', async ({ page }) => {
-  let submitted;
-  await page.route('**/api/status', r => r.fulfill({ json: { aiAvailable: false, models: MODEL_CATALOG.map(m => ({ ...m, available: false })) } }));
-  await page.route('**/api/connections', async r => {
-    submitted = r.request().postDataJSON();
-    await r.fulfill({ json: { aiAvailable: true, models: MODEL_CATALOG.map(m => ({ ...m, available: m.provider === 'nvidia', sessionKey: m.provider === 'nvidia' })) } });
-  });
-  await page.goto('/#ai');
-  await page.locator('.model-option').filter({ hasText: /NVIDIA · Hosted on NVIDIA API Catalog/ }).click();
-  await expect(page.getByLabel('AI provider', { exact: true })).toHaveValue('nvidia');
-  await expect(page.getByLabel('API base URL', { exact: true })).toHaveCount(0);
-  const key = page.locator('#ai-key');
-  await key.fill('fake-nvidia-ui-key');
-  await page.getByRole('button', { name: 'Connect securely' }).click();
-  await expect(page.locator('.model-option.selected')).toContainText('Llama 3.3 70B');
-  expect(submitted).toEqual({ provider: 'nvidia', modelId: 'nvidia-llama', apiKey: 'fake-nvidia-ui-key' });
-  await expect(key).toHaveValue('');
-  expect(await page.evaluate(() => JSON.stringify({ ...localStorage }))).not.toContain('fake-nvidia-ui-key');
-});
-
-for (const format of ['anthropic', 'gemini']) {
-  test(`custom ${format} format is selectable and sent with the connection`, async ({ page }) => {
-    let submitted;
-    await page.route('**/api/status', r => r.fulfill({ json: { aiAvailable: false, models: MODEL_CATALOG.map(m => ({ ...m, available: false })) } }));
-    await page.route('**/api/connections', async r => {
-      submitted = r.request().postDataJSON();
-      await r.fulfill({ json: { aiAvailable: true, models: MODEL_CATALOG.map(m => ({ ...m, available: m.id === 'custom', sessionKey: m.id === 'custom' })) } });
+    await r.fulfill({
+      json: { reply: "Custom study reply.", model: "org/my-model" },
     });
-    await page.goto('/#ai');
-    await page.getByLabel('AI provider', { exact: true }).selectOption('custom');
-    await page.getByLabel('API base URL', { exact: true }).fill('https://api.provider.com/v1');
-    await page.getByLabel('Model ID', { exact: true }).fill('test-model');
-    await page.locator('#ai-key').fill('fake-key-for-previous-format');
-    await page.getByRole('button', { name: 'Show API key', exact: true }).click();
-    await page.getByLabel('API format', { exact: true }).selectOption(format);
-    await expect(page.locator('#ai-key')).toHaveValue('');
-    await expect(page.locator('#ai-key')).toHaveAttribute('type', 'password');
-    await expect(page.getByRole('button', { name: 'Connect securely' })).toBeDisabled();
-    await page.locator('#ai-key').fill('fake-non-openai-api-key');
-    await page.getByRole('button', { name: 'Connect securely' }).click();
-    await expect(page.locator('.model-option.selected')).toContainText('Custom model');
-    expect(submitted).toEqual({ provider: 'custom', format, baseUrl: 'https://api.provider.com/v1', model: 'test-model', apiKey: 'fake-non-openai-api-key' });
-    await expect(page.locator('#ai-key')).toHaveValue('');
+  });
+  await page.goto("/#ai");
+  await page.getByLabel("AI provider", { exact: true }).selectOption("custom");
+  const key = page.getByLabel(
+    "API key · never stored in plaintext on your device",
+    { exact: true },
+  );
+  await page
+    .getByLabel("API base URL", { exact: true })
+    .fill("https://api.provider.com/v1");
+  await page.getByLabel("Model ID", { exact: true }).fill("org/my-model");
+  await key.fill("fake-custom-test-key");
+  await page.getByRole("button", { name: "Show API key", exact: true }).click();
+  await page
+    .getByLabel("API base URL", { exact: true })
+    .fill("https://api.other-provider.com/v1");
+  await expect(key).toHaveValue("");
+  await expect(key).toHaveAttribute("type", "password");
+  await expect(
+    page.getByRole("button", { name: "Connect securely" }),
+  ).toBeDisabled();
+  await key.fill("fake-custom-test-key");
+  await page.getByRole("button", { name: "Connect securely" }).click();
+  await expect(page.locator(".model-option.selected")).toContainText(
+    "org/my-model",
+  );
+  expect(submitted).toEqual({
+    provider: "custom",
+    apiKey: "fake-custom-test-key",
+    baseUrl: "https://api.other-provider.com/v1",
+    model: "org/my-model",
+    format: "openai",
+  });
+  await expect(key).toHaveValue("");
+  expect(
+    await page.evaluate(() => JSON.stringify({ ...localStorage })),
+  ).not.toContain("fake-custom-test-key");
+  await page.getByRole("button", { name: "Back to my study space" }).click();
+  await expect(
+    page.getByRole("button", { name: "Choose AI model", exact: true }),
+  ).toContainText("org/my-model");
+  await page.getByRole("button", { name: "Let’s study together" }).click();
+  await page
+    .getByRole("button", { name: "Break it down", exact: true })
+    .click();
+  await expect(page.locator(".message-text").last()).toContainText(
+    "Custom study reply.",
+  );
+  expect(chat.modelId).toBe("custom");
+  await page
+    .getByRole("button", { name: "Choose AI model", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Disconnect session keys" }).click();
+  await expect(page.locator(".model-option.selected")).toContainText(
+    "Local study mode",
+  );
+});
+
+test("custom access token option clears credentials, connects and never persists the token", async ({
+  page,
+}) => {
+  let submitted;
+  await page.route("**/api/status", (r) =>
+    r.fulfill({
+      json: {
+        aiAvailable: false,
+        models: MODEL_CATALOG.map((m) => ({ ...m, available: false })),
+      },
+    }),
+  );
+  await page.route("**/api/connections", async (r) => {
+    submitted = r.request().postDataJSON();
+    await r.fulfill({
+      json: {
+        aiAvailable: true,
+        models: MODEL_CATALOG.map((m) => ({
+          ...m,
+          available: m.id === "custom",
+          sessionKey: m.id === "custom",
+        })),
+      },
+    });
+  });
+  await page.goto("/#ai");
+  await page.getByLabel("AI provider", { exact: true }).selectOption("custom");
+  await page
+    .getByLabel("API base URL", { exact: true })
+    .fill("https://api.provider.com/v1");
+  await page.getByLabel("Model ID", { exact: true }).fill("org/my-model");
+  await page.locator("#ai-key").fill("fake-api-key-to-clear");
+  await page.getByRole("button", { name: "Show API key", exact: true }).click();
+  await page
+    .getByLabel("Authentication type", { exact: true })
+    .selectOption("bearer-token");
+  const token = page.getByLabel(
+    "Access token · never stored in plaintext on your device",
+    { exact: true },
+  );
+  await expect(token).toHaveValue("");
+  await expect(token).toHaveAttribute("type", "password");
+  await expect(
+    page.getByText("Tokens are not refreshed automatically", { exact: false }),
+  ).toBeVisible();
+  await token.fill("Bearer fake.access.token");
+  await page
+    .getByRole("button", { name: "Show access token", exact: true })
+    .click();
+  await expect(token).toHaveAttribute("type", "text");
+  await page
+    .getByRole("button", { name: "Hide access token", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Connect securely" }).click();
+  await expect(page.locator(".model-option.selected")).toContainText(
+    "Custom model",
+  );
+  expect(submitted).toEqual({
+    provider: "custom",
+    authType: "bearer-token",
+    accessToken: "Bearer fake.access.token",
+    baseUrl: "https://api.provider.com/v1",
+    model: "org/my-model",
+    format: "openai",
+  });
+  await expect(token).toHaveValue("");
+  expect(
+    await page.evaluate(() =>
+      JSON.stringify({
+        local: { ...localStorage },
+        session: { ...sessionStorage },
+      }),
+    ),
+  ).not.toContain("fake.access.token");
+  await token.fill("another.fake.token");
+  await page
+    .getByRole("button", { name: "Show access token", exact: true })
+    .click();
+  await page
+    .getByLabel("Authentication type", { exact: true })
+    .selectOption("api-key");
+  await expect(page.locator("#ai-key")).toHaveValue("");
+  await expect(page.locator("#ai-key")).toHaveAttribute("type", "password");
+});
+
+test("NVIDIA is a first-class provider, verifies its key and selects the hosted model", async ({
+  page,
+}) => {
+  let submitted;
+  await page.route("**/api/status", (r) =>
+    r.fulfill({
+      json: {
+        aiAvailable: false,
+        models: MODEL_CATALOG.map((m) => ({ ...m, available: false })),
+      },
+    }),
+  );
+  await page.route("**/api/connections", async (r) => {
+    submitted = r.request().postDataJSON();
+    await r.fulfill({
+      json: {
+        aiAvailable: true,
+        models: MODEL_CATALOG.map((m) => ({
+          ...m,
+          available: m.provider === "nvidia",
+          sessionKey: m.provider === "nvidia",
+        })),
+      },
+    });
+  });
+  await page.goto("/#ai");
+  await page
+    .locator(".model-option")
+    .filter({ hasText: /NVIDIA · Hosted on NVIDIA API Catalog/ })
+    .click();
+  await expect(page.getByLabel("AI provider", { exact: true })).toHaveValue(
+    "nvidia",
+  );
+  await expect(page.getByLabel("API base URL", { exact: true })).toHaveCount(0);
+  const key = page.locator("#ai-key");
+  await key.fill("fake-nvidia-ui-key");
+  await page.getByRole("button", { name: "Connect securely" }).click();
+  await expect(page.locator(".model-option.selected")).toContainText(
+    "Llama 3.3 70B",
+  );
+  expect(submitted).toEqual({
+    provider: "nvidia",
+    modelId: "nvidia-llama",
+    apiKey: "fake-nvidia-ui-key",
+  });
+  await expect(key).toHaveValue("");
+  expect(
+    await page.evaluate(() => JSON.stringify({ ...localStorage })),
+  ).not.toContain("fake-nvidia-ui-key");
+});
+
+for (const format of ["anthropic", "gemini"]) {
+  test(`custom ${format} format is selectable and sent with the connection`, async ({
+    page,
+  }) => {
+    let submitted;
+    await page.route("**/api/status", (r) =>
+      r.fulfill({
+        json: {
+          aiAvailable: false,
+          models: MODEL_CATALOG.map((m) => ({ ...m, available: false })),
+        },
+      }),
+    );
+    await page.route("**/api/connections", async (r) => {
+      submitted = r.request().postDataJSON();
+      await r.fulfill({
+        json: {
+          aiAvailable: true,
+          models: MODEL_CATALOG.map((m) => ({
+            ...m,
+            available: m.id === "custom",
+            sessionKey: m.id === "custom",
+          })),
+        },
+      });
+    });
+    await page.goto("/#ai");
+    await page
+      .getByLabel("AI provider", { exact: true })
+      .selectOption("custom");
+    await page
+      .getByLabel("API base URL", { exact: true })
+      .fill("https://api.provider.com/v1");
+    await page.getByLabel("Model ID", { exact: true }).fill("test-model");
+    await page.locator("#ai-key").fill("fake-key-for-previous-format");
+    await page
+      .getByRole("button", { name: "Show API key", exact: true })
+      .click();
+    await page.getByLabel("API format", { exact: true }).selectOption(format);
+    await expect(page.locator("#ai-key")).toHaveValue("");
+    await expect(page.locator("#ai-key")).toHaveAttribute("type", "password");
+    await expect(
+      page.getByRole("button", { name: "Connect securely" }),
+    ).toBeDisabled();
+    await page.locator("#ai-key").fill("fake-non-openai-api-key");
+    await page.getByRole("button", { name: "Connect securely" }).click();
+    await expect(page.locator(".model-option.selected")).toContainText(
+      "Custom model",
+    );
+    expect(submitted).toEqual({
+      provider: "custom",
+      format,
+      baseUrl: "https://api.provider.com/v1",
+      model: "test-model",
+      apiKey: "fake-non-openai-api-key",
+    });
+    await expect(page.locator("#ai-key")).toHaveValue("");
   });
 }
+
+test("remember opt-in is sent securely and a selected expired AI never silently answers in local mode", async ({
+  page,
+}) => {
+  let live = false,
+    remembered = false;
+  const models = MODEL_CATALOG.map((m) => ({
+    ...m,
+    available: live && m.provider === "openai",
+    sessionKey: live && m.provider === "openai",
+  }));
+  const status = () => ({
+    sessionStorage: "encrypted-cookie",
+    remembered,
+    aiAvailable: live,
+    models: models.map((m) => ({
+      ...m,
+      available: live && m.provider === "openai",
+      sessionKey: live && m.provider === "openai",
+    })),
+    sessionExpires: live ? Date.now() + 30 * 24 * 3600 * 1000 : null,
+  });
+  await page.route("**/api/status", (route) =>
+    route.fulfill({ json: status() }),
+  );
+  await page.route("**/api/connections", async (route) => {
+    const payload = route.request().postDataJSON();
+    remembered = payload.remember === true;
+    live = true;
+    await route.fulfill({ json: status() });
+  });
+  await page.route("**/api/chat", (route) =>
+    route.fulfill({ json: { reply: "A live test answer." } }),
+  );
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "Choose AI model", exact: true })
+    .click();
+  await page.getByLabel(/Remember AI connections/).check();
+  await page
+    .getByLabel("API key · never stored in plaintext on your device", {
+      exact: true,
+    })
+    .fill("fake-remember-key");
+  await page.getByRole("button", { name: "Connect securely" }).click();
+  expect(remembered).toBe(true);
+  await expect(
+    page.getByText(/Remembered on this device · expires/),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Test selected model", exact: true })
+    .click();
+  await expect(
+    page.getByText(
+      "This model answered successfully. Your connection is working.",
+      { exact: true },
+    ),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Back to my study space", exact: true })
+    .click();
+  live = false;
+  await page.reload();
+  await expect(page.getByRole("alert")).toContainText(
+    "Your selected AI connection is unavailable or expired",
+  );
+  await page.getByRole("button", { name: "Let’s study together" }).click();
+  await page
+    .getByRole("button", { name: "Break it down", exact: true })
+    .click();
+  await expect(page.locator(".model-panel")).toBeVisible();
+});

@@ -1,3 +1,4 @@
+import { workspaceStorage } from "./workspace-store.js";
 export const DEMO_TOPICS = [
   {
     id: "photosynthesis",
@@ -513,7 +514,7 @@ export function formatTime(seconds) {
 
 export function readStorage(key, fallback) {
   try {
-    const value = localStorage.getItem(key);
+    const value = workspaceStorage.getItem(key);
     return value ? JSON.parse(value) : fallback;
   } catch {
     return fallback;

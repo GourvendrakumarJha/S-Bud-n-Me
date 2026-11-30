@@ -161,8 +161,8 @@ test("Gemini adapter sends key in headers, not URLs, and maps assistant turns", 
         assert.ok(!url.includes(options.apiKey));
         assert.equal(init.headers["x-goog-api-key"], options.apiKey);
         const body = JSON.parse(init.body);
-        assert.equal(body.contents[0].role, "model");
-        assert.equal(body.contents[1].role, "user");
+        assert.equal(body.contents[0].role, "user");
+        assert.equal(body.contents.length, 1);
         assert.match(body.systemInstruction.parts[0].text, /Blaze/);
       },
     ),

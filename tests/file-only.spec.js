@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./workspace-fixture.js";
 import { parseSyllabus } from "../src/study.js";
 
 const content =

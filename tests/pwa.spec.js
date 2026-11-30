@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./workspace-fixture.js";
 
 test("production app precaches study tools and reopens offline without caching API traffic", async ({
   page,
